@@ -1,0 +1,29 @@
+param([string]$Destination = '',[switch]$Check)
+$ErrorActionPreference = 'Stop'
+$fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$csc=Join-Path $fx 'csc.exe'
+if(-not (Test-Path -LiteralPath $csc)){throw 'Windows x64 .NET Framework 4.8 compiler missing.'}
+if (!$Destination){ $Destination = Join-Path $PSScriptRoot 'bin' }
+$Destination=[IO.Path]::GetFullPath($Destination)
+[void][IO.Directory]::CreateDirectory($Destination)
+$leaf=if($Check){'Check.exe'}else{'Codex Pulse.exe'}
+$target=Join-Path $Destination $leaf
+$stage=Join-Path $Destination ("stage-"+[guid]::NewGuid().ToString('N')+'.exe')
+if(Test-Path -LiteralPath $target){$stream=[IO.File]::Open($target,'Open','Read','None');$stream.Dispose()}
+Push-Location -LiteralPath $PSScriptRoot
+try{
+ Write-Host "Building $leaf (x64) ..."
+ $params=@('/nologo','/codepage:65001','/optimize+','/platform:x64',"/out:$stage")
+ if($Check){$params+=@('/define:TEST','Check.cs')}else{
+  $params+=@('/target:winexe','/win32icon:Pulse.ico','/resource:Panel.xaml,Panel.xaml','/resource:Classic.xaml,Classic.xaml','/resource:Classic.ico,Classic.ico','/resource:Pulse.ico,Pulse.ico','Classic.cs','/r:System.Xaml.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',"/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\PresentationFramework.dll",'App.cs','Art.cs','TrendPanel.cs')
+ }
+ $params+=@('Journal.cs','Trends.cs','Network.cs','Model.cs','Optimize.cs')
+ & $csc @params
+ if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $stage)){throw 'Compilation failed'}
+ $id=[Reflection.AssemblyName]::GetAssemblyName($stage)
+ if(!$id){throw 'Assembly validation failed'}
+ if([IO.File]::Exists($target)){
+    [IO.File]::Replace($stage,$target,($target+'.'+[guid]::NewGuid().ToString('N')+'.bak'))
+ }else{[IO.File]::Move($stage,$target)}
+ Write-Host "Ready: $target" (Get-Item -LiteralPath $target).Length "bytes"
+}finally{Pop-Location}

@@ -1,0 +1,211 @@
+using System;
+using System.Net;
+using System.Linq;
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Threading.Tasks;
+using System.IO;
+namespace Pulse {
+static class Check {
+    static void Assert(bool test,string s){if(!test)throw new Exception(s);}
+    static void CheckTrends(){
+        var now=DateTime.UtcNow;
+        var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"trend-"+Guid.NewGuid().ToString("N")+".csv");
+        var book=new ReconnectBook(path);
+        var list=new System.Collections.Generic.List<ReconnectEvent>();
+        int id=0;
+        Action<int,string,string,int> add=(age,key,kind,number)=>list.Add(new ReconnectEvent(now.AddSeconds(-age),++id,book.Token(key),kind,number));
+        for(int k=0;k<20;k++){add(3000+k,"a","req",0);add(600+k,"b","req",0);}
+        for(int k=1;k<=5;k++)add(2500-k*10,"a","retry",k);
+        add(2465,"b","retry",1);add(2420,"b","fallback",0);
+        add(100,"a","retry",1);add(90,"a","retry",2);
+        book.Merge(list,now.AddHours(-25),now);
+        var r=book.Series.Read(now,1,"");
+        Assert(r.Total.Rounds==3&&r.Total.Attempts==8&&r.Total.Requests==40,"retry grouping");
+        Assert(r.Frequency=="3"&&r.Earlier.Rounds==2&&r.Later.Rounds==1&&r.Comparison.Contains("50%"),"frequency and normalized trend");
+        Assert(r.Bars.Sum(b=>b.Rounds)==3&&r.Bars.Sum(b=>b.Attempts)==8,"bin conservation");
+        Assert(book.Series.Read(now,1,book.Token("a")).Total.Rounds==2,"session filter");
+        Assert(!book.Series.Read(now,168,"").Comparable,"missing history");
+        Assert(!book.Series.Read(now.AddHours(3),1,"").Comparable,"idle should not imply improvement");
+        var again=new ReconnectBook(path);
+        again.Merge(list,now.AddHours(-24),now);
+        Assert(again.Warning==""&&again.Series.Read(now,1,"").Total.Attempts==8,"restart deduplication");
+        Assert(File.ReadAllLines(path).Length==list.Count+2,"stored duplicate");
+        list.Clear();add(20,"a","req",0);add(10,"b","req",0);
+        again.Merge(list,DateTime.MinValue,now);
+        var restored=new ReconnectBook(path);
+        restored.Restore(now);
+        var offline=restored.Series.Read(now,1,"");
+        Assert(offline.Total.Rounds==3&&offline.Total.Requests==42&&offline.RequestsSince==2,"append and offline restore");
+        var boundary=new ReconnectBook(null);
+        list.Clear();add(3610,"a","retry",1);add(3598,"a","retry",2);
+        boundary.Merge(list,now.AddHours(-2),now);
+        var recent=boundary.Series.Read(now,1,"");
+        Assert(recent.Total.Attempts==1&&recent.Total.Rounds==0,"cross-window episode");
+        var locked=new ReconnectBook(path);
+        using(var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None)){
+            locked.Merge(list,now.AddHours(-2),now);
+            Assert(locked.Warning!=""&&locked.Series.Read(now,1,"").Total.Attempts==1,"locked file handling");
+        }
+        Console.WriteLine("Grouping, rate, comparison, scope, idle, history, bin boundaries, persistence and lock checks passed.");
+    }
+    static void CheckSocket(){
+        var now=DateTime.UtcNow;
+        var m=new Machine{Count=1,Online=true,Listening=true};
+        var rows=new System.Collections.Generic.List<Hit>();
+        Func<Layer> socket=()=>new SocketHistory(rows).Describe(now,m,"",null);
+        Assert(socket().Value=="尚无记录","no records");
+        rows.Add(new Hit{Time=now.AddHours(-1),Key="a",Layer=6,Level=1,Kind="ok",Detail="HTTP 101"});
+        Assert(socket().Idle&&socket().Tint==4,"old handshake");
+        rows.Add(new Hit{Time=now.AddMinutes(-13),Key="a",Layer=7,Kind="data",ViaWS=true});
+        var good=rows.Last();
+        rows.Add(new Hit{Time=now.AddMinutes(-12),Key="b",Layer=7,Kind="data",ViaWS=false});
+        var saved=new SocketHistory(rows);
+        Assert(socket().Idle&&socket().Text.Contains(good.Stamp),"WSS evidence retained, other output ignored");
+        Assert(saved.Describe(good.Time.AddSeconds(59),m,"",null).Value=="通信正常","active");
+        Assert(saved.Describe(good.Time.AddSeconds(60),m,"",null).Idle,"idle boundary");
+        Assert(saved.Describe(good.Time.AddHours(24),m,"",null).Value=="尚无记录","history expiration");
+        Assert(saved.Describe(now,m,"read error",null).Value=="日志异常","journal error");
+        m.Count=0;Assert(socket().Value=="未运行","Codex stopped");m.Count=1;
+        m.Online=false;Assert(socket().Value=="网络离线","offline");m.Online=true;
+        var err=new Hit{Time=now.AddSeconds(-6),Key="a",Layer=6,Level=3,Kind="fail",Detail="timeout",Label="WebSocket 建连失败"};
+        rows.Add(err);
+        Assert(socket().Value=="连接失败","failure follows success");
+        err.Kind="fallback";err.Level=2;Assert(socket().Value=="回退 HTTP","HTTP fallback");
+        err.Kind="retry";err.Label="建连期间重试 1/5";
+        rows.Add(new Hit{Time=now.AddSeconds(-2),Key="b",Layer=7,Level=1,Kind="data",ViaWS=true});
+        Func<View> build=()=>new View(m,new Probe(),rows.Where(x=>x.Time>=now.AddSeconds(-120)).ToList(),"",null,new SocketHistory(rows));
+        Assert(build().Nodes[6].Value=="正在重连"&&build().Focus==6,"cross-session retry");
+        rows.Add(new Hit{Time=now.AddSeconds(-1),Key="a",Layer=7,Level=1,Kind="data",ViaWS=true});
+        Assert(build().Nodes[6].Value=="通信正常","same-session recovery");
+        Assert(new SocketHistory(rows.Where(x=>x.Key=="c").ToList()).Describe(now,m,"",null).Value=="尚无记录","scope");
+        Console.WriteLine("WS statuses, evidence age, source, isolation and recovery passed.");
+    }
+    static int Main(string[] args){
+        try{
+            if(args.Contains("trends")){CheckTrends();return 0;}
+            if(args.Contains("socket")){CheckSocket();return 0;}
+            if(args.Contains("rate")||args.Contains("tuner")){
+                var now=DateTime.UtcNow;
+                var events=new System.Collections.Generic.List<Hit>();
+                var dev=new Machine{Count=1,Online=true,Listening=true};
+                var history=new Samples();
+                Func<Quality> grade=()=>history.Rate(dev,events,"",null,now);
+                Action<int> ping=ms=>{now=now.AddSeconds(10);history.RecordHeader(now,ms);};
+                Action<string,string> push=(kind,key)=>events.Add(new Hit{Time=now,Key=key,Kind=kind,Duration=kind=="data"?90000:-1,Detail="",Label=kind,Level=(kind=="retry"||kind=="fallback")?2:1});
+                Assert(grade().Label=="待评估","No data");
+                push("data","A");ping(210);ping(200);ping(225);push("data","A");push("data","A");
+                Assert(grade().Label=="优秀"&&grade().StableScore==5,"Slow model is not slow network");
+                ping(3528);Assert(grade().Label=="优秀"&&grade().StableScore==5,"outlier");
+                ping(3300);Assert(grade().Label=="较差"&&grade().StableScore==5,"persistent latency");
+                push("retry","B");push("data","A");
+                Assert(grade().StableScore==2,"cross-session contamination");
+                push("retry","B");push("retry","B");
+                Assert(grade().Label=="糟糕"&&grade().StableScore==1,"rapid retries");
+                push("data","B");Assert(grade().StableScore==2,"early recovery");
+                ping(180);ping(185);Assert(grade().StableScore==3,"recovery 20 s");
+                ping(175);Assert(grade().StableScore==4,"recovery 30 s");
+                dev.Listening=false;Assert(grade().Label=="糟糕","local proxy loss");dev.Listening=true;
+                dev.Online=false;Assert(grade().StableScore==1,"offline");dev.Online=true;
+                now=now.AddSeconds(125);Assert(grade().Score==0&&grade().StableScore==0,"stale");
+                push("fallback","C");Assert(grade().Score==1,"fallback");
+                events.Clear();push("retry","A");events.Last().Detail="HTTP 429";
+                Assert(grade().Score==0&&grade().StableScore==0,"rate limit not a network outage");
+                for(int group=0;group<5;group++){
+                    events.Clear();
+                    for(int n=0;n<3;n++){push("ok","A");events.Last().Duration=new double[]{125,730,1400,3200,7300}[group];}
+                    Assert(grade().Score==5-group,"real WS grade "+group);
+                }
+                events.Clear();
+                var control=new Probe{At=now,Tcp=3,Tls=3528,Route="one"};
+                history.Record(control);history.Record(control);history.Record(control);
+                Assert(grade().Score==0,"duplicate sample");
+                for(int k=0;k<2;k++){
+                    now=now.AddSeconds(40);
+                    history.Record(new Probe{At=now,Tcp=3,Tls=310,Route="one"});
+                }
+                Assert(grade().Score==5,"single slow TLS");
+                history.Record(new Probe{At=now,Route="two",Failure=4});
+                Assert(grade().Score==0,"route reset");
+                Assert(history.Interval(now)==5,"startup");
+                for(int k=0;k<3;k++){
+                    now=now.AddSeconds(35);
+                    history.Record(new Probe{At=now,Tcp=3,Tls=3528,HeaderMs=140,Route="three"});
+                }
+                Assert(grade().Score==3&&history.Interval(now)==10,"repeated cold-start penalty");
+                Console.WriteLine("Rate: median, burst, recovery, no data, real WS, route and transport separation passed");
+                if(!args.Contains("tuner"))return 0;
+                string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"trial-"+Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folder);
+                string orig="# 模拟\r\n[features]\r\nrespect_system_proxy = false  # 保留\r\n[other]\r\ntest=1\r\n";
+                var t=new Tuner(folder);
+                File.WriteAllText(t.FileName,orig);
+                var p=new Probe{Proxy=true,Tls=150};
+                var yes=new Doctor{Success=true,Hint="已开启"};var no=new Doctor{Success=false};
+                Action<string> report=Console.WriteLine;
+                t.Run(p,x=>yes,report);
+                Assert(t.Backup==""&&File.ReadAllText(t.FileName)==orig,"healthy skip");
+                int i=0;
+                t.Run(p,x=>(i++==0?no:yes),report);
+                Assert(File.ReadAllText(t.FileName)==orig.Replace("false","true")&&File.ReadAllText(t.Backup)==orig&&t.Restorable()!=null,"backup and edit");
+                t.Undo();Assert(File.ReadAllText(t.FileName)==orig,"undo");
+                t.Run(p,x=>x?yes:no,report);
+                Assert(t.Note.Contains("自动还原")&&File.ReadAllText(t.FileName)==orig,"post-failure rollback");
+                i=0;
+                t.Run(p,x=>(i++==0?no:yes),report);
+                File.AppendAllText(t.FileName,"# changed");
+                t.Undo();Assert(File.ReadAllText(t.FileName).EndsWith("# changed"),"overwrite hazard");
+                Assert(Tuner.Change("[features]\nfoo = 1\n")=="[features]\nrespect_system_proxy = true\nfoo = 1\n","insert");
+                Assert(Tuner.Change("[features]\n[other]\nrespect_system_proxy = false\n")==null,"scope");
+                File.WriteAllText(t.FileName,orig);
+                bool locked=false;
+                using(var s=File.Open(t.FileName,FileMode.Open,FileAccess.Read,FileShare.None)){
+                    try{t.Run(p,x=>x?yes:no,report);}catch(IOException){locked=true;}
+                }
+                Assert(locked&&File.ReadAllText(t.FileName)==orig,"locked config");
+                Console.WriteLine("Tuner tests passed");
+                return 0;
+            }
+            var j=new Journal();var watch=Stopwatch.StartNew();j.Read();
+            Console.WriteLine("Journal {0} ms count {1} error {2}",watch.ElapsedMilliseconds,j.All.Count,j.Error);
+            foreach(var g in j.All.GroupBy(h=>h.Kind)) Console.WriteLine("{0} {1} timed {2}",g.Key,g.Count(),g.Count(h=>h.Duration>=0));
+            foreach(var h in j.All.TakeLastSafe(7))Console.WriteLine("{0} {1} {2} {3}",h.Stamp,h.Kind,h.Label,h.Duration);
+            int cnt=j.All.Count;watch.Restart();j.Read();
+            Console.WriteLine("Incremental read {0} ms. {1} new",watch.ElapsedMilliseconds,j.All.Count-cnt);
+            Assert(j.Error==""&&cnt>0,"log read");
+            var m=Machine.Sample(); Console.WriteLine("count={0} tcp={1} local={2} exe={3}",m.Count,m.Links,m.Local,m.Exe);
+            if(args.Contains("live")){
+                var p=new Probe();p.Run(Console.WriteLine).GetAwaiter().GetResult();
+                for(int i=2;i<6;i++)Console.WriteLine("{0} {1} {2}",i,p.L[i].Value,p.L[i].Text);
+                Console.WriteLine("HTTPS "+p.Http);
+                var d=Doctor.Run(m.Exe);Console.WriteLine("Doctor {0} {1} {2}",d.Success,d.Result,d.Hint);
+                Assert(d.Success.HasValue,"doctor not parsed");
+                Assert(p.Tls.HasValue,"no TLS");
+            }
+            if(args.Contains("test")){
+                var p=new Probe();
+                var lo=IPAddress.Loopback;
+                TcpListener fake=new TcpListener(lo,0);fake.Start();int port=((IPEndPoint)fake.LocalEndpoint).Port;
+                var uri=new Uri("http://127.0.0.1:"+port);
+                var server=Task.Run(()=>{using(var c=fake.AcceptTcpClient()){var stream=c.GetStream();stream.ReadTimeout=5000;stream.Read(new byte[8192],0,8192);byte[] response=System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n");stream.Write(response,0,response.Length);}});
+                p.Run(Console.WriteLine,uri).GetAwaiter().GetResult();fake.Stop();server.Wait();
+                Assert(p.Failure==4&&p.L[4].Value=="HTTP 407"&&p.L[5].State==0,"misclassified 407");
+                p=new Probe();p.Run(Console.WriteLine,uri).GetAwaiter().GetResult();
+                Assert(p.Failure==3&&p.L[3].Text.Contains("10061"),"misclassified refused");
+                Console.WriteLine("Proxy auth + refusal tests passed");
+                j=new Journal();DateTime t=DateTime.UtcNow;
+                j.Push(t,"A","ws","connecting to Responses WebSocket");
+                j.Push(t,"B","ws","successfully connected status=101");
+                j.Push(t.AddSeconds(15),"A","retry","retries=5 max_retries=5 error_kind=\"request_timeout\"");
+                j.Push(t.AddSeconds(17),"A","fallback","timeout");
+                j.Push(t.AddSeconds(18),"B","retry","status=429");
+                Assert(j.All[1].Duration<0&&j.All[2].Layer==6&&j.All[2].Label.Contains("5/5")&&j.All[3].Kind=="fallback"&&j.All[4].Detail=="HTTP 429","log classification");
+                Assert(Doctor.Parse("[!!] websocket    Responses WebSocket timed out").Success==false&&Doctor.Parse("unrecognized").Success==null,"doctor negatives");
+                Console.WriteLine("Replay + doctor classification passed");
+            }
+            return 0;
+        }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+    }
+    static System.Collections.Generic.IEnumerable<Hit> TakeLastSafe(this System.Collections.Generic.List<Hit> h,int n){return h.Skip(Math.Max(0,h.Count-n));}
+}
+}

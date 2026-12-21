@@ -1,0 +1,17 @@
+bin/
+obj/
+.vs/
+*.user
+*.exe
+*.pdb
+*.zip
+*.bak
+*.tmp
+*.log
+*.csv
+*.sqlite*
+*.db*
+*.toml
+.env*
+.codex/
+CodexPulse/

@@ -1,0 +1,47 @@
+# Codex Pulse
+
+Windows 上的轻量级 Codex 网络监视器。查看连接卡在哪一层，追踪重连次数，并按相同请求量比较前后两个时段的稳定性。
+
+**[下载 Windows x64 单文件程序](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest/download/Codex-Pulse.exe)** · [版本与校验文件](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest) · [使用与构建说明](使用与构建.md)
+
+![Codex Pulse 矩阵主题和重连趋势，使用模拟数据](docs/preview.png)
+
+*上图为程序实机界面，连接事件和统计数据均为模拟示例。项目由社区独立开发，与 OpenAI 无隶属关系。*
+
+## 开始使用
+
+1. 在 Windows 10 或 11 x64 上运行 `Codex-Pulse.exe`。需要 .NET Framework 4.8，程序未做代码签名。
+2. 正常使用 Codex。点击链路节点可查看依据，点击「重连趋势」可切换 1 小时、6 小时、24 小时和 7 天。
+3. 最小化后在托盘继续记录。点击底栏的探测按钮可切换到仅被动监测。标题栏支持切换主题、暂停动画和迷你窗口。
+
+## 判断连接是否改善
+
+同一会话从 1/5 重试到 5/5，通常计为 **1 轮重连、5 次尝试**。柱状图按开始时间统计轮数，右侧按每百条请求的重连轮数比较前后两个时段。历史覆盖不足或请求太少时，工具会提示样本不足。可导出分时段 CSV。
+
+独立探测超时与现有会话仍在输出可以同时发生。蓝色「空闲待命」表示以前有成功记录，当前连接是否仍然在线需要新事件确认。首个输出间隔含推理时间。
+
+## 数据与配置
+
+- 程序只读访问本机 Codex 日志，优先使用 `CODEX_HOME`，未设置时使用 `%USERPROFILE%\.codex`。日志格式、保留时间及缺失记录会影响统计。
+- 约 7 天的请求与重试元数据保存在 `%LOCALAPPDATA%\CodexPulse\reconnect-v1.csv`。记录使用会话代号，不保存对话正文。请勿在公开 issue 中附上个人日志、配置备份或未脱敏的截图。
+- 默认自动探测会向 chatgpt.com 发出独立连接检查。「深度检测」会额外调用本机 Codex 网络诊断命令。
+- 「一键优化」在对照验证通过后才会备份并修改 Codex 的 `respect_system_proxy` 设置。右键该按钮可尝试恢复。详见[优化与恢复说明](使用与构建.md#一键优化与恢复)。
+
+## 从源码构建
+
+在已安装 .NET Framework 4.8 的 Windows x64 电脑上，从仓库根目录运行以下命令。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1
+```
+
+生成文件位于 `bin\Codex Pulse.exe`。使用系统自带 C# 编译器、WPF 和 WinSQLite，无需下载 NuGet 包。
+
+以下检查使用本地测试数据。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1 -Check
+.\bin\Check.exe rate
+.\bin\Check.exe socket
+.\bin\Check.exe trends
+```

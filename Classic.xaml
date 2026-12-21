@@ -1,0 +1,166 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="#0C131E" TextElement.Foreground="#E9F2FC" TextElement.FontFamily="Segoe UI, Microsoft YaHei UI" TextElement.FontSize="13" UseLayoutRounding="True">
+<Grid.Resources>
+  <Style TargetType="Button">
+    <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#B5C5D9"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="10,5"/><Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border x:Name="bg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="BorderBrush" Value="#406979"/><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="bg" Property="Opacity" Value="0.65"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bg" Property="Opacity" Value="0.58"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="caption" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Width" Value="36"/><Setter Property="Height" Value="30"/><Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="0"/></Style>
+  <Style x:Key="tab" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Width" Value="95"/><Setter Property="Height" Value="30"/></Style>
+  <Style x:Key="muted" TargetType="TextBlock"><Setter Property="Foreground" Value="#93A8BF"/><Setter Property="FontSize" Value="12"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+  <Style x:Key="num" TargetType="TextBlock"><Setter Property="Foreground" Value="#E4F3FF"/><Setter Property="FontSize" Value="22"/><Setter Property="FontFamily" Value="Bahnschrift, Microsoft YaHei UI"/><Setter Property="Margin" Value="0,6,0,0"/></Style>
+</Grid.Resources>
+<Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+<Border Background="#101924" BorderBrush="#223043" BorderThickness="0,0,0,1">
+<DockPanel Margin="16,0,6,0">
+  <Path Data="M0,12 L5,12 9,4 14,21 19,8 22,12 27,12" Stroke="#58F4D2" StrokeThickness="2.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Height="24" Width="29" Margin="0,0,9,0"/>
+  <TextBlock Name="Wordmark" Text="Codex Pulse" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" Foreground="#F4F9FF"/>
+  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Name="Caption">
+    <Button Name="Theme" Style="{StaticResource caption}" Width="68" AutomationProperties.Name="切换主题"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE790;" Margin="0,3,6,0"/><TextBlock Name="ThemeText" FontFamily="Microsoft YaHei UI" Text="主题" FontSize="12"/></StackPanel></Button>
+    <Button Name="Motion" Style="{StaticResource caption}" Content="&#xE769;" ToolTip="暂停波形，监测继续"/>
+    <Button Name="Pin" Style="{StaticResource caption}" Content="&#xE718;" ToolTip="置顶"/>
+    <Button Name="Shrink" Style="{StaticResource caption}" Content="&#xE8A7;" ToolTip="切换迷你窗口"/>
+    <Button Name="Minimize" Style="{StaticResource caption}" Content="&#xE921;" ToolTip="最小化到托盘"/>
+    <Button Name="Zoom" Style="{StaticResource caption}" Content="&#xE922;" ToolTip="最大化或还原"/>
+    <Button Name="Quit" Style="{StaticResource caption}" Content="&#xE8BB;" ToolTip="退出"/>
+  </StackPanel>
+  <TextBlock Name="Clock" Style="{StaticResource muted}" FontFamily="Consolas" Margin="18,2,0,0"/>
+</DockPanel>
+</Border>
+<Grid Name="MainBody" Grid.Row="1">
+<Grid.RowDefinitions><RowDefinition Height="84"/><RowDefinition Height="147"/><RowDefinition Height="96"/><RowDefinition Height="44"/><RowDefinition Height="*"/><RowDefinition Height="35"/></Grid.RowDefinitions>
+<Border Grid.RowSpan="2"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#0D202D" Offset="0"/><GradientStop Color="#0A1423" Offset=".57"/><GradientStop Color="#10192F" Offset="1"/></LinearGradientBrush></Border.Background></Border>
+<DockPanel Margin="23,11,22,0">
+ <Button Name="Optimize" DockPanel.Dock="Right" Height="35" Margin="9,0,0,0" MinWidth="101" VerticalAlignment="Center" Background="#61E5C7" Foreground="#09211F" ToolTip="验证系统代理路径。仅在对照成功时备份并调整 Codex，右键可撤销本工具的优化。">
+  <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE945;" Margin="0,3,7,0" Foreground="#09211F"/><TextBlock Text="一键优化" Foreground="#09211F" FontWeight="SemiBold"/></StackPanel>
+ </Button>
+ <Button Name="Test" DockPanel.Dock="Right" Height="35" MinWidth="101" VerticalAlignment="Center" Background="#153A40" BorderBrush="#277672" Foreground="#7BFFE3" ToolTip="通过系统路径探测 TCP、隧道与 TLS，并运行 codex doctor --network-only">
+  <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE9D9;" Margin="0,3,8,0"/><TextBlock Name="TestLabel" Text="深度检测" FontWeight="SemiBold"/></StackPanel>
+ </Button>
+ <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+  <DockPanel>
+    <Border Name="GradeBadge" CornerRadius="5" BorderThickness="1" Margin="0,1,9,1" Padding="9,2" VerticalAlignment="Center" ToolTipService.InitialShowDelay="100">
+     <StackPanel Orientation="Horizontal">
+      <StackPanel Name="Bars" Orientation="Horizontal" Margin="0,1,8,1" VerticalAlignment="Center" Height="16">
+       <Rectangle Width="3" Height="4" VerticalAlignment="Bottom"/><Rectangle Width="3" Height="7" Margin="2,0,0,0" VerticalAlignment="Bottom"/><Rectangle Width="3" Height="10" Margin="2,0,0,0" VerticalAlignment="Bottom"/><Rectangle Width="3" Height="13" Margin="2,0,0,0" VerticalAlignment="Bottom"/><Rectangle Width="3" Height="16" Margin="2,0,0,0" VerticalAlignment="Bottom"/>
+      </StackPanel>
+      <TextBlock Text="网络 " FontSize="12" VerticalAlignment="Center" Foreground="{Binding Foreground, ElementName=Quality}"/><TextBlock Name="Quality" FontWeight="SemiBold" FontSize="14" Text="待评估"/>
+     </StackPanel>
+    </Border>
+    <TextBlock DockPanel.Dock="Right" Name="Stability" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="5,2,2,0"/>
+    <TextBlock Name="Heading" FontWeight="SemiBold" FontSize="18" Text="正在读取连接" TextTrimming="CharacterEllipsis"/>
+  </DockPanel>
+  <TextBlock Name="Sub" Style="{StaticResource muted}" Margin="1,6,0,0" TextTrimming="CharacterEllipsis"/>
+ </StackPanel>
+</DockPanel>
+<Grid Grid.Row="1" Margin="15,0,15,0">
+ <Grid Name="Wave" Height="80" VerticalAlignment="Top"/>
+ <UniformGrid Name="Buttons" Columns="8"/>
+</Grid>
+<Border Grid.Row="2" Background="#101B29" BorderThickness="0,1" BorderBrush="#22334A">
+<Grid Margin="23,0,23,0"><Grid.ColumnDefinitions><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="1.05*"/><ColumnDefinition Width="2.55*"/></Grid.ColumnDefinitions>
+ <StackPanel VerticalAlignment="Center" ToolTip="最近一次成功配对的会话握手，可能是历史数据"><TextBlock Style="{StaticResource muted}" Text="最近握手"/><TextBlock Name="Handshake" Style="{StaticResource num}"/></StackPanel>
+ <StackPanel Grid.Column="1" VerticalAlignment="Center" ToolTip="从请求日志到同会话首个输出事件的间隔，包含推理时间"><TextBlock Style="{StaticResource muted}" Text="首个输出间隔"/><TextBlock Name="First" Style="{StaticResource num}"/></StackPanel>
+ <Button Grid.Column="2" Name="TrendShortcut" VerticalAlignment="Center" Padding="3,2" Margin="-8,0,8,0" AutomationProperties.Name="查看 24 小时重连趋势"><StackPanel MinWidth="70"><TextBlock Style="{StaticResource muted}" Text="24 h 重连  ›"/><TextBlock Name="Retries" Style="{StaticResource num}"/><TextBlock Name="RetryAt" FontSize="11" Style="{StaticResource muted}"/></StackPanel></Button>
+ <Grid Grid.Column="3" Margin="5,13,0,11"><Grid.RowDefinitions><RowDefinition Height="20"/><RowDefinition/></Grid.RowDefinitions>
+  <TextBlock Name="PlotTitle" Style="{StaticResource muted}" Text="首个输出间隔"/>
+  <Grid Name="Plot" Grid.Row="1" ToolTip="每个点对应一次成功配对，越右越新。含模型处理时间，非网络往返延迟。"/>
+ </Grid>
+</Grid>
+</Border>
+<DockPanel Grid.Row="3" Margin="13,5,14,1">
+ <Button Name="Scope" DockPanel.Dock="Right" VerticalAlignment="Center" Padding="9,4" ToolTip="切换全部会话或指定会话"/>
+ <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+ <Button Name="Summary" Style="{StaticResource tab}" Content="链路诊断"/>
+ <Button Name="TrendTab" Style="{StaticResource tab}" Content="重连趋势"/>
+ <Button Name="History" Style="{StaticResource tab}" Content="事件回放"/>
+ <Button Name="Stats" Style="{StaticResource tab}" Content="性能统计"/>
+ </StackPanel>
+</DockPanel>
+<Grid Grid.Row="4" Margin="22,8,22,10">
+ <Grid Name="Details">
+  <Grid.RowDefinitions><RowDefinition Height="29"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="38"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <DockPanel><Button Name="Follow" DockPanel.Dock="Right" Padding="9,2" Foreground="#72DDCE" FontSize="12"/><TextBlock Name="DetailName" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/></DockPanel>
+  <TextBlock Grid.Row="1" Name="Proof" Margin="0,7,0,0" TextWrapping="Wrap" LineHeight="20" Foreground="#D3DFEC"/>
+  <TextBlock Grid.Row="2" Name="Tip" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="19" Foreground="#A4B8CE"/>
+  <Border Grid.Row="3" BorderBrush="#233447" BorderThickness="0,0,0,1"><DockPanel>
+    <Button Name="Copy" DockPanel.Dock="Right" Padding="8,2" Content="复制诊断" FontSize="12" VerticalAlignment="Center" ToolTip="只复制各层状态和脱敏事件，不含对话内容"/>
+    <TextBlock Name="Official" Style="{StaticResource muted}" TextTrimming="CharacterEllipsis"/>
+  </DockPanel></Border>
+  <StackPanel Grid.Row="4" Name="Recent" Margin="0,6,0,0" ClipToBounds="True"/>
+ </Grid>
+ <Grid Name="Timeline" Visibility="Collapsed">
+  <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="*"/><RowDefinition Height="32"/></Grid.RowDefinitions>
+  <DockPanel><Button Name="Filter" DockPanel.Dock="Right" Padding="10,2" Content="只看异常"/><TextBlock Name="Count" Style="{StaticResource muted}"/></DockPanel>
+  <StackPanel Name="Events" Grid.Row="1" ClipToBounds="True"/>
+  <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"><Button Name="Latest" Content="回到最新" Padding="9,3"/><Button Name="Prev" Content="上一页" Padding="9,3"/><TextBlock Name="Page" Style="{StaticResource muted}" Margin="10,0"/><Button Name="Next" Content="下一页" Padding="9,3"/></StackPanel>
+ </Grid>
+ <Grid Name="Trends" Visibility="Collapsed">
+  <Grid.RowDefinitions><RowDefinition Height="33"/><RowDefinition/><RowDefinition Height="26"/></Grid.RowDefinitions>
+  <DockPanel>
+   <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+    <Button Name="Hour1" Content="1 小时" Padding="8,3" FontSize="12"/>
+    <Button Name="Hour6" Content="6 小时" Padding="8,3" FontSize="12"/>
+    <Button Name="Hour24" Content="24 小时" Padding="8,3" FontSize="12"/>
+    <Button Name="Week" Content="7 天" Padding="8,3" FontSize="12"/>
+   </StackPanel>
+   <StackPanel Orientation="Horizontal" Name="TrendHelp" VerticalAlignment="Center" Background="Transparent">
+    <TextBlock Name="RoundCount" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+    <TextBlock Name="RoundFrequency" Style="{StaticResource muted}" Margin="12,1,0,0"/>
+   </StackPanel>
+  </DockPanel>
+  <Grid Grid.Row="1" Margin="0,4,0,3">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="232"/></Grid.ColumnDefinitions>
+   <Grid Margin="0,0,15,0">
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="21"/></Grid.RowDefinitions>
+    <Grid Name="TrendBars" Background="Transparent" Focusable="True" AutomationProperties.Name="各时段重连轮数，方向键逐段查看"/>
+    <Grid Grid.Row="1">
+     <TextBlock Name="FromTime" Style="{StaticResource muted}" FontSize="11" HorizontalAlignment="Left"/>
+     <TextBlock Name="MidTime" Style="{StaticResource muted}" FontSize="11" HorizontalAlignment="Center"/>
+     <TextBlock Name="ToTime" Style="{StaticResource muted}" FontSize="11" HorizontalAlignment="Right"/>
+    </Grid>
+   </Grid>
+   <Border Grid.Column="1" Name="CompareBox" BorderThickness="1,0,0,0" Padding="13,0,0,0">
+    <Grid VerticalAlignment="Center">
+     <Grid.RowDefinitions><RowDefinition Height="27"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="18"/></Grid.RowDefinitions>
+     <DockPanel>
+      <TextBlock Style="{StaticResource muted}" Text="每百请求" DockPanel.Dock="Right" HorizontalAlignment="Right"/>
+      <TextBlock Name="RateChange" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+     </DockPanel>
+     <DockPanel Grid.Row="1"><TextBlock Name="EarlyRate" DockPanel.Dock="Right" FontSize="14" FontFamily="Bahnschrift" VerticalAlignment="Center"/><TextBlock Name="EarlyCount" Style="{StaticResource muted}"/></DockPanel>
+     <DockPanel Grid.Row="2"><TextBlock Name="LateRate" DockPanel.Dock="Right" FontSize="14" FontFamily="Bahnschrift" VerticalAlignment="Center"/><TextBlock Name="LateCount" Style="{StaticResource muted}"/></DockPanel>
+     <TextBlock Name="CompareNote" Grid.Row="3" Style="{StaticResource muted}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+    </Grid>
+   </Border>
+  </Grid>
+  <DockPanel Grid.Row="2">
+   <Button Name="ExportTrend" Content="导出 CSV" DockPanel.Dock="Right" Padding="8,2" FontSize="12" ToolTip="按图表时间段导出重连轮数、尝试次数和请求数"/>
+   <TextBlock Name="TrendHint" Style="{StaticResource muted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+  </DockPanel>
+ </Grid>
+ <Grid Name="Numbers" Visibility="Collapsed">
+  <Grid.RowDefinitions><RowDefinition Height="25"/><RowDefinition Height="*"/><RowDefinition Height="44"/></Grid.RowDefinitions>
+  <TextBlock Name="StatsTitle" Style="{StaticResource muted}"/>
+  <StackPanel Name="Table" Grid.Row="1"/>
+  <TextBlock Name="StatsNote" Style="{StaticResource muted}" Grid.Row="2" TextWrapping="Wrap" LineHeight="19"/>
+ </Grid>
+</Grid>
+<Border Grid.Row="5" Background="#101925" BorderThickness="0,1,0,0" BorderBrush="#243143">
+ <DockPanel Margin="17,0,14,0">
+   <Button Name="Auto" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="12" Padding="7,2" ToolTip="开启或关闭自动对照探测。关闭后仍会只读监测 Codex 日志。"/>
+   <TextBlock Name="Source" Style="{StaticResource muted}" TextTrimming="CharacterEllipsis"/>
+ </DockPanel>
+</Border>
+</Grid>
+<Grid Grid.Row="1" Name="Mini" Visibility="Collapsed" Margin="13,2,13,5">
+ <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="74"/></Grid.ColumnDefinitions>
+ <StackPanel VerticalAlignment="Center"><DockPanel><TextBlock Name="MiniGrade" FontSize="14" FontWeight="Bold" Margin="0,0,8,0"/><TextBlock Name="MiniTitle" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></DockPanel><TextBlock Name="MiniSub" FontSize="11" Style="{StaticResource muted}" TextTrimming="CharacterEllipsis"/></StackPanel><Grid Grid.Column="1" Name="MiniWave" Height="38"/>
+</Grid>
+</Grid>
