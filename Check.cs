@@ -46,7 +46,9 @@ static class Check {
         catch(InvalidDataException){rejected=true;}
         Assert(rejected,"reject unrelated instrument");
         var earlier=new[]{new MarketPoint(axis.Start.AddMinutes(-1),90),new MarketPoint(axis.Start,95),new MarketPoint(thu.AddHours(15),98)};
-        var merged=MarketFeed.MergeGold(earlier,ticks);
+        feed.ApplyGold(earlier,null);
+        feed.ApplyGold(ticks,null);
+        var merged=feed.Range(axis).Points;
         var combined=feed.Range(axis,merged,bars);
         Assert(combined.Points.Length==4&&combined.Points[0].At==axis.Start&&combined.Latest==day.Latest,"24h across SGE rollover");
         Assert(axis.End-axis.Start==TimeSpan.FromHours(24)&&axis.Fraction(axis.Start.AddHours(12))==.5,"24h span");
@@ -57,18 +59,41 @@ static class Check {
             "\"2026-12-24 02:31,0,799\",\"2026-12-24 09:01,0,774\",\"2026-12-24 15:30,0,775\","+
             "\"2026-12-24 15:30,0,776\",\"2026-12-24 16:00,0,799\",\"2026-12-24 20:00,0,799\","+
             "\"2026-12-24 22:41,0,799\",\"2026-12-24 23:00,0,799\",null,\"bad\"]}}";
-        var older=MarketFeed.ParseGoldHistory(history,axis.End);
-        Assert(older.Length==7&&older.Last().At==thu.AddHours(22).AddMinutes(41),"filter duplicates, breaks and future minutes");
+        var east=MarketFeed.ParseEastMoneyMinutes(history,axis.End);
+        Assert(east.Length==7&&east.Last().At==thu.AddHours(22).AddMinutes(41),"filter duplicates, breaks and future minutes");
         rejected=false;
-        try{MarketFeed.ParseGoldHistory(history.Replace("118","119"),axis.End);}
+        try{MarketFeed.ParseEastMoneyMinutes(history.Replace("118","119"),axis.End);}
         catch(InvalidDataException){rejected=true;}
         Assert(rejected,"reject wrong gold market");
-        var full=MarketFeed.BackfillGold(ticks,older,ticks[0].At);
-        var cold=feed.Range(axis,full,bars);
-        Assert(cold.Points.Select(p=>p.Value).SequenceEqual(new double[]{772,773,774,776,781,782}),"cold start 24h, three sessions");
-        Assert(cold.Latest==day.Latest&&cold.Reference==day.Reference&&cold.TradeDate==day.TradeDate,"preserve SGE cutoff and reference");
-        Assert(MarketFeed.MergeGold(full,ticks).SequenceEqual(full),"retain history across refresh");
-        Assert(MarketFeed.BackfillGold(merged,older,ticks[0].At).Single(p=>p.At==axis.Start).Value==95,"prefer previously captured exchange data");
+        var dual=new MarketFeed(0);
+        dual.ApplyGold(ticks,east);
+        var full=dual.Range(axis).Points;
+        var cold=dual.Range(axis,full,bars);
+        Assert(cold.Points.Select(p=>p.Value).SequenceEqual(new double[]{772,773,774,776,781,782,799}),"cold 24h, exchange tie and newer east minute");
+        Assert(cold.Latest==east.Last()&&cold.Latest.FromEastMoney&&cold.Reference==day.Reference&&cold.TradeDate==day.TradeDate,"East Money advances price without changing reference");
+        Assert(!dual.MinuteFailed&&!dual.SingleSource&&dual.EastMoneyTime==cold.Latest.At&&dual.SgeTime==day.Latest.At,"report both minute times");
+        dual.ApplyGold(ticks,null);
+        Assert(dual.GoldCached&&dual.SingleSource&&dual.Range(axis).Points.SequenceEqual(full),"stale single source must not rewind");
+        dual.ApplyGold(null,null);
+        Assert(dual.GoldCached&&dual.MinuteFailed&&dual.Range(axis).Latest==cold.Latest,"preserve cache on failure");
+        dual.ApplyGold(null,east);
+        Assert(!dual.GoldCached&&!dual.MinuteFailed&&dual.SingleSource&&dual.Range(axis).Latest==east.Last(),"recover from East Money alone");
+        var same=new MarketPoint(cold.Latest.At,780);
+        dual.ApplyGold(new[]{same},east);
+        Assert(dual.Range(axis).Latest==same&&!same.FromEastMoney,"prefer exchange on equal timestamps");
+        var newer=new MarketPoint(axis.End,780);
+        dual.ApplyGold(new[]{newer},east);
+        Assert(dual.Range(axis).Latest==newer&&!dual.GoldCached,"unchanged price but newer exchange time");
+        feed.ApplyGold(ticks,east);
+        Assert(feed.Range(axis).Points.Single(p=>p.At==axis.Start).Value==95,"prefer previously captured exchange history");
+        var single=new MarketFeed(0);
+        single.ApplyGold(null,null);
+        Assert(single.MinuteFailed&&!single.GoldCached&&single.Range(axis).Latest==null,"cold failure");
+        single.ApplyGold(null,east);
+        Assert(single.Range(axis).Latest==east.Last()&&single.SingleSource,"cold East Money only");
+        single.ApplyGold(midnight,new[]{new MarketPoint(sat.AddMinutes(-1),790,true)});
+        Assert(single.Range(new MarketAxis(0,sat)).Latest.At==sat&&single.Range(new MarketAxis(0,sat)).TradeDate==mon,"select later calendar day across midnight");
+        Assert(MarketFeed.QuoteAge(sat.AddMinutes(-2),sat)=="2 分钟"&&MarketFeed.QuoteAge(sat,sat.AddSeconds(59))=="不足 1 分钟","minute age");
         Assert(MarketFeed.GoldOpen(sat.AddHours(2.5))&&!MarketFeed.GoldOpen(sat.AddHours(10))&&!MarketFeed.GoldOpen(mon.AddHours(1)),"weekend session boundaries");
         var gap=new[]{new MarketPoint(thu.AddHours(6).AddMinutes(-5),3600),new MarketPoint(thu.AddHours(7),3601)};
         Assert(axis.SpotGap(gap,thu.AddHours(6.5))=="暂停报价  06:00–07:00"&&axis.SpotGap(gap,thu.AddHours(7))==null,"bounded spot quote pause");

@@ -25,7 +25,7 @@ internal sealed class MarketsPage:Grid {
         timer.Tick+=(s,e)=>LoadQuotes(false);
         IsVisibleChanged+=(s,e)=>{
             timer.Stop();
-            if(IsVisible){if(DateTime.UtcNow>=next)LoadQuotes(false);timer.Start();}
+            if(IsVisible){rows[0].UpdateGoldStamp();if(DateTime.UtcNow>=next)LoadQuotes(false);timer.Start();}
         };
     }
     public void Restyle(){
@@ -70,9 +70,10 @@ internal sealed class MarketsPage:Grid {
         try{
             await Task.WhenAll(Enumerable.Range(0,rows.Length).Select(i=>Update(i,force)));
             var status=Get<TextBlock>("MarketStatus");
-            bool fail=rows.Any(r=>r.Feed.MinuteFailed||r.Feed.HistoryFailed||r.Feed.BackfillFailed);
-            status.Foreground=ColorKit.B(fail?"F4BF75":"A1BFB8");
-            status.Text=fail?"部分数据未更新 · 稍后自动重试":"每分钟检查  ·  "+MarketFeed.Beijing.ToString("HH:mm:ss");
+            bool fail=rows.Any(r=>r.Feed.MinuteFailed||r.Feed.HistoryFailed||r.Feed.GoldCached);
+            bool single=rows[0].Feed.SingleSource;
+            status.Foreground=ColorKit.B(fail||single?"F4BF75":"A1BFB8");
+            status.Text=fail?"部分数据未更新 · 稍后自动重试":single?"国内黄金单源报价 · 稍后重试":"每分钟检查  ·  "+MarketFeed.Beijing.ToString("HH:mm:ss");
         }catch(Exception){Get<TextBlock>("MarketStatus").Text="更新失败 · 稍后自动重试";}
         finally{busy=false;Get<Button>("MarketRefresh").IsEnabled=true;next=DateTime.UtcNow.AddMinutes(1);}
     }
@@ -82,7 +83,8 @@ internal sealed class MarketRow {
     public readonly MarketFeed Feed;
     readonly int index;
     readonly string fmt;
-    readonly TextBlock value,move,reference,stamp;
+    readonly TextBlock value,move,reference,stamp,source;
+    MarketSeries gold;
     public readonly MarketPlot Plot;
     static readonly CultureInfo inv=CultureInfo.InvariantCulture;
     static TextBlock Label(Panel parent,string text,string ink,double size,double top){
@@ -101,6 +103,7 @@ internal sealed class MarketRow {
         left.Children.Add(title);
         Label(title,new[]{"国内黄金","国际现货黄金","美元指数","10 年期美债"}[i],MarketPlot.Accent,14,0).FontWeight=FontWeights.SemiBold;
         Label(title,new[]{"   Au99.99","   XAU/USD","   DXY","   收益率"}[i],"A4BABA",11.5,2);
+        if(i==0)source=Label(title,"","A4BABA",11.5,2);
         var price=new StackPanel{Orientation=Orientation.Horizontal};
         left.Children.Add(price);
         value=Label(price,"—","F2FAF9",25,0);value.FontWeight=FontWeights.SemiBold;
@@ -113,20 +116,44 @@ internal sealed class MarketRow {
         Grid.SetColumn(Plot,1);grid.Children.Add(Plot);
     }
     static string Signed(double n,string format){return (n>0?"+":"")+n.ToString(format,inv);}
+    static string SourceTime(DateTime? at){return at.HasValue?at.Value.ToString("MM-dd HH:mm",inv):"未取到";}
+    public void UpdateGoldStamp(){
+        if(gold==null||gold.Latest==null)return;
+        var last=gold.Latest;
+        var now=MarketFeed.Beijing;
+        bool cached=!gold.DailyOnly&&Feed.GoldCached;
+        var name=last.FromEastMoney?"东方财富":"上金所";
+        source.Text="   "+(cached?"缓存报价":name);
+        source.Foreground=ColorKit.B(cached||Feed.SingleSource?"E4BB76":"A4BABA");
+        string age=MarketFeed.QuoteAge(last.At,now);
+        bool closed=!MarketFeed.GoldOpen(now);
+        stamp.Text=gold.DailyOnly?last.At.ToString("MM-dd",inv)+" 收盘  ·  分时暂缺":
+            last.At.ToString("MM-dd HH:mm",inv)+"  ·  "+(closed?"休市":"延迟 "+age);
+        stamp.Foreground=ColorKit.B(cached||gold.DailyOnly||(!closed&&now-last.At>=TimeSpan.FromMinutes(5))?"E4BB76":"98ADB0");
+        source.ToolTip=stamp.ToolTip="Au99.99  ·  交易日 "+gold.TradeDate.ToString("yyyy-MM-dd",inv)+
+            "\n上金所  "+SourceTime(Feed.SgeTime)+"    东方财富  "+SourceTime(Feed.EastMoneyTime)+
+            (gold.DailyOnly?"\n当前显示上金所收盘价。":"\n"+(cached?"缓存报价":"当前报价")+"来自"+name+"，距今"+age+"。")+
+            "\n按北京时间比较报价分钟，同一分钟优先上金所。"+
+            "\n常规交易时间 09:00–15:30、20:00–次日 02:30，夜盘计入下一交易日。"+
+            (Feed.HistoryFailed?"\n上金所日线未更新。":"");
+    }
     public void Display(MarketAxis axis){
         var data=Feed.Range(axis);
-        bool failed=Feed.MinuteFailed||Feed.HistoryFailed||Feed.BackfillFailed;
+        bool failed=Feed.MinuteFailed||Feed.HistoryFailed;
         var last=data.Latest;
         Plot.Set(data,axis,failed?"本时段行情暂缺":last==null?"读取行情中…":"本时段暂无报价");
         if(last==null){
             move.Text=failed?"获取失败":"正在读取…";return;
         }
         value.Text=last.Value.ToString(fmt,inv);
-        if(index==0)stamp.ToolTip="上金所 Au99.99  ·  交易日 "+data.TradeDate.ToString("yyyy-MM-dd",inv)+
-            "\n北京时间 09:00–15:30、20:00–次日 02:30，夜盘计入下一交易日。\n上一交易日分时由东方财富补充。行情有延迟，节假日以交易所公告为准。";
-        stamp.Text=last.At.ToString(data.DailyOnly?"MM-dd 收盘":"MM-dd  HH:mm")+
-            (Feed.MinuteFailed?"  ·  分时未更新":Feed.HistoryFailed?"  ·  历史未更新":Feed.BackfillFailed?"  ·  补录未更新":"");
-        stamp.Foreground=ColorKit.B(failed?"E4BB76":"98ADB0");
+        if(index==0){
+            gold=data;
+            UpdateGoldStamp();
+        }else{
+            stamp.Text=last.At.ToString(data.DailyOnly?"MM-dd 收盘":"MM-dd  HH:mm")+
+                (Feed.MinuteFailed?"  ·  分时未更新":Feed.HistoryFailed?"  ·  历史未更新":"");
+            stamp.Foreground=ColorKit.B(failed?"E4BB76":"98ADB0");
+        }
         var basis=data.Reference;
         if(basis==null){
             move.Foreground=ColorKit.B("A4BABA");move.Text="涨跌暂缺";reference.Text=data.Partial?"区间历史不足":"缺少前收盘";reference.ToolTip=null;
