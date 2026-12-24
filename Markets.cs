@@ -70,7 +70,7 @@ internal sealed class MarketsPage:Grid {
         try{
             await Task.WhenAll(Enumerable.Range(0,rows.Length).Select(i=>Update(i,force)));
             var status=Get<TextBlock>("MarketStatus");
-            bool fail=rows.Any(r=>r.Feed.MinuteFailed||r.Feed.HistoryFailed);
+            bool fail=rows.Any(r=>r.Feed.MinuteFailed||r.Feed.HistoryFailed||r.Feed.BackfillFailed);
             status.Foreground=ColorKit.B(fail?"F4BF75":"A1BFB8");
             status.Text=fail?"部分数据未更新 · 稍后自动重试":"每分钟检查  ·  "+MarketFeed.Beijing.ToString("HH:mm:ss");
         }catch(Exception){Get<TextBlock>("MarketStatus").Text="更新失败 · 稍后自动重试";}
@@ -109,13 +109,13 @@ internal sealed class MarketRow {
         reference=Label(left,"","ACC0C1",11.5,3);
         stamp=Label(left,"","98ADB0",11.5,1);
         if(i==1)stamp.ToolTip="国际现货黄金 XAU/USD，美元/金衡盎司。分时为 5 分钟报价，休市或缺报时留空。";
-        Plot=new MarketPlot(fmt,(i==3?"":" ")+unit,hover);
+        Plot=new MarketPlot(i,fmt,(i==3?"":" ")+unit,hover);
         Grid.SetColumn(Plot,1);grid.Children.Add(Plot);
     }
     static string Signed(double n,string format){return (n>0?"+":"")+n.ToString(format,inv);}
     public void Display(MarketAxis axis){
         var data=Feed.Range(axis);
-        bool failed=Feed.MinuteFailed||Feed.HistoryFailed;
+        bool failed=Feed.MinuteFailed||Feed.HistoryFailed||Feed.BackfillFailed;
         var last=data.Latest;
         Plot.Set(data,axis,failed?"本时段行情暂缺":last==null?"读取行情中…":"本时段暂无报价");
         if(last==null){
@@ -123,9 +123,9 @@ internal sealed class MarketRow {
         }
         value.Text=last.Value.ToString(fmt,inv);
         if(index==0)stamp.ToolTip="上金所 Au99.99  ·  交易日 "+data.TradeDate.ToString("yyyy-MM-dd",inv)+
-            "\n北京时间 09:00–15:30、20:00–次日 02:30，夜盘计入下一交易日。\n行情有延迟，节假日以交易所公告为准。";
+            "\n北京时间 09:00–15:30、20:00–次日 02:30，夜盘计入下一交易日。\n上一交易日分时由东方财富补充。行情有延迟，节假日以交易所公告为准。";
         stamp.Text=last.At.ToString(data.DailyOnly?"MM-dd 收盘":"MM-dd  HH:mm")+
-            (Feed.MinuteFailed?"  ·  分时未更新":Feed.HistoryFailed?"  ·  历史未更新":"");
+            (Feed.MinuteFailed?"  ·  分时未更新":Feed.HistoryFailed?"  ·  历史未更新":Feed.BackfillFailed?"  ·  补录未更新":"");
         stamp.Foreground=ColorKit.B(failed?"E4BB76":"98ADB0");
         var basis=data.Reference;
         if(basis==null){
@@ -147,13 +147,14 @@ internal sealed class MarketPlot:FrameworkElement {
     static readonly CultureInfo inv=CultureInfo.InvariantCulture;
     static readonly Typeface face=new Typeface("Segoe UI, Microsoft YaHei UI");
     readonly string fmt,unit;
+    readonly int instrument;
     MarketPoint[] points=new MarketPoint[0];
     MarketAxis axis;
     DateTime? cursor;
     string message="";
     const double right=59,left=7;
-    public MarketPlot(string format,string suffix,Action<DateTime?> hover){
-        fmt=format;unit=suffix;
+    public MarketPlot(int instrument,string format,string suffix,Action<DateTime?> hover){
+        this.instrument=instrument;fmt=format;unit=suffix;
         Cursor=Cursors.Cross;
         MouseMove+=(s,e)=>{
             if(axis==null)return;
@@ -230,7 +231,12 @@ internal sealed class MarketPlot:FrameworkElement {
             DrawRun(dc,vertices,start,i-1,bottom,pen,fill);start=i;
         }
         if(points.Length<=10)foreach(var p in vertices)dc.DrawEllipse(pen.Brush,null,p,2.4,2.4);
-        int index=cursor.HasValue?axis.Nearest(points,cursor.Value):points.Length-1;
+        string gap=null;
+        if(cursor.HasValue&&intraday){
+            if(instrument==1)gap=axis.SpotGap(points,cursor.Value);
+            if(instrument==0&&!MarketFeed.GoldOpen(cursor.Value))gap="休市";
+        }
+        int index=gap!=null?-1:cursor.HasValue?axis.Nearest(points,cursor.Value):points.Length-1;
         if(index>=0){
             var pos=vertices[index];
             dc.DrawEllipse(ColorKit.B("34"+Accent),null,pos,6,6);
@@ -238,7 +244,7 @@ internal sealed class MarketPlot:FrameworkElement {
         }
         if(!cursor.HasValue)return;
         DateTime time=index<0?cursor.Value:points[index].At;
-        string value=index<0?"无报价":points[index].Value.ToString(fmt,inv)+unit;
+        string value=index<0?(gap??"无报价"):points[index].Value.ToString(fmt,inv)+unit;
         var hint=Text(time.ToString(intraday?"MM-dd HH:mm":"yyyy-MM-dd",inv)+"    "+value,"F1FAF8",12);
         double hx=Math.Max(0,Math.Min(guide-hint.Width/2-8,w-hint.Width-17));
         double hy=index<0||vertices[index].Y>(top+bottom)/2?top-6:bottom-20;

@@ -52,6 +52,27 @@ static class Check {
         Assert(axis.End-axis.Start==TimeSpan.FromHours(24)&&axis.Fraction(axis.Start.AddHours(12))==.5,"24h span");
         Assert(axis.Nearest(combined.Points,thu.AddHours(18))==-1,"no invented close during break");
         Assert(axis.Nearest(prices,axis.End.AddMinutes(-4))==0,"nearest 5-minute bar");
+        const string history="{\"rc\":0,\"data\":{\"code\":\"AU9999\",\"market\":118,\"trends\":["+
+            "\"2026-12-23 22:44,0,771\",\"2026-12-23 22:45,0,772\",\"2026-12-24 02:30,0,773\","+
+            "\"2026-12-24 02:31,0,799\",\"2026-12-24 09:01,0,774\",\"2026-12-24 15:30,0,775\","+
+            "\"2026-12-24 15:30,0,776\",\"2026-12-24 16:00,0,799\",\"2026-12-24 20:00,0,799\","+
+            "\"2026-12-24 22:41,0,799\",\"2026-12-24 23:00,0,799\",null,\"bad\"]}}";
+        var older=MarketFeed.ParseGoldHistory(history,axis.End);
+        Assert(older.Length==7&&older.Last().At==thu.AddHours(22).AddMinutes(41),"filter duplicates, breaks and future minutes");
+        rejected=false;
+        try{MarketFeed.ParseGoldHistory(history.Replace("118","119"),axis.End);}
+        catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"reject wrong gold market");
+        var full=MarketFeed.BackfillGold(ticks,older,ticks[0].At);
+        var cold=feed.Range(axis,full,bars);
+        Assert(cold.Points.Select(p=>p.Value).SequenceEqual(new double[]{772,773,774,776,781,782}),"cold start 24h, three sessions");
+        Assert(cold.Latest==day.Latest&&cold.Reference==day.Reference&&cold.TradeDate==day.TradeDate,"preserve SGE cutoff and reference");
+        Assert(MarketFeed.MergeGold(full,ticks).SequenceEqual(full),"retain history across refresh");
+        Assert(MarketFeed.BackfillGold(merged,older,ticks[0].At).Single(p=>p.At==axis.Start).Value==95,"prefer previously captured exchange data");
+        Assert(MarketFeed.GoldOpen(sat.AddHours(2.5))&&!MarketFeed.GoldOpen(sat.AddHours(10))&&!MarketFeed.GoldOpen(mon.AddHours(1)),"weekend session boundaries");
+        var gap=new[]{new MarketPoint(thu.AddHours(6).AddMinutes(-5),3600),new MarketPoint(thu.AddHours(7),3601)};
+        Assert(axis.SpotGap(gap,thu.AddHours(6.5))=="暂停报价  06:00–07:00"&&axis.SpotGap(gap,thu.AddHours(7))==null,"bounded spot quote pause");
+        Assert(axis.SpotGap(prices,axis.End.AddHours(1))==null,"no inferred trailing pause");
         var zoom=new MarketAxis(MarketAxis.Detail,axis.End);
         Assert(zoom.End-zoom.Start==TimeSpan.FromHours(3)&&feed.Range(zoom,merged,bars).Points.Length==2,"shared 3-hour detail");
         for(int p=0;p<5;p++){

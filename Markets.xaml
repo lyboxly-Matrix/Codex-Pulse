@@ -41,7 +41,7 @@
   <Border Grid.Row="4" BorderBrush="#25A1C5C8" BorderThickness="0,1,0,0"><Grid Name="Line4"/></Border>
   <Border Grid.Row="5" BorderBrush="#25A1C5C8" BorderThickness="0,1,0,0">
    <Grid TextElement.FontSize="12" TextElement.Foreground="#9CB3B7">
-    <TextBlock VerticalAlignment="Center" Text="上金所 · 华尔街见闻     北京时间，行情可能延迟"/>
+    <TextBlock VerticalAlignment="Center" Text="上金所 · 东方财富 · 华尔街见闻     北京时间，行情可能延迟"/>
     <TextBlock Name="MarketStatus" HorizontalAlignment="Right" VerticalAlignment="Center"/>
    </Grid>
   </Border>
