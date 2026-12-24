@@ -15,10 +15,46 @@ internal sealed class MarketPoint {
     public MarketPoint(DateTime at,double value){At=at;Value=value;}
 }
 
+// A single interval for every row, including when a market was closed or the
+// feeds have different sampling rates. Never infer time from an array index.
+internal sealed class MarketAxis {
+    public const int Detail=4;
+    public static bool IsIntraday(int period){return period==0||period==Detail;}
+    public bool Intraday {get{return IsIntraday(Period);}}
+    public readonly int Period;
+    public readonly DateTime Start,End;
+    public MarketAxis(int period,DateTime end){
+        Period=period;
+        End=Intraday?end:end.Date;
+        Start=period==Detail?End.AddHours(-3):period==0?End.AddDays(-1):period==1?End.AddDays(-7):period==2?End.AddMonths(-1):End.AddYears(-1);
+    }
+    public double Fraction(DateTime at){return (at-Start).TotalSeconds/(End-Start).TotalSeconds;}
+    public DateTime At(double fraction){
+        return Start.AddTicks((long)Math.Round((End-Start).Ticks*Math.Max(0,Math.Min(1,fraction))));
+    }
+    public DateTime Tick(int i){
+        var d=At(i/4.0);
+        return Intraday?d:d.AddHours(12).Date;
+    }
+    public bool Contains(MarketPoint p){return p.At>=Start&&p.At<=End;}
+    public int Nearest(MarketPoint[] points,DateTime cursor){
+        if(points.Length==0)return -1;
+        int lo=0,hi=points.Length-1;
+        while(lo<hi){
+            int mid=(lo+hi)/2;
+            if(points[mid].At<cursor)lo=mid+1;else hi=mid;
+        }
+        if(lo>0&&cursor-points[lo-1].At<points[lo].At-cursor)lo--;
+        var distance=(points[lo].At-cursor).Duration();
+        return distance<=(Intraday?TimeSpan.FromMinutes(2.5):TimeSpan.FromHours(12))?lo:-1;
+    }
+}
+
 internal sealed class MarketSeries {
     public MarketPoint[] Points=new MarketPoint[0];
+    public MarketPoint[] Closes=new MarketPoint[0];
     public MarketPoint Latest,Reference;
-    public bool DailyOnly,Partial,CloseHistory;
+    public bool DailyOnly,Partial;
     public DateTime TradeDate;
 }
 
@@ -35,7 +71,9 @@ internal sealed class MarketFeed {
     MarketPoint[] minutes=new MarketPoint[0],daily=new MarketPoint[0];
     DateTime historyDue;
     public bool MinuteFailed,HistoryFailed;
-    public MarketFeed(int i){index=i;symbol=new[]{"Au99.99","DXY.OTC","US10YR.OTC"}[i];}
+    static readonly string[] symbols={"Au99.99","XAUUSD.OTC","DXY.OTC","US10YR.OTC"};
+    static readonly string[] types={"","commodity","forex","bond"};
+    public MarketFeed(int i){index=i;symbol=symbols[i];}
     public static DateTime Beijing {get{return DateTime.UtcNow.AddHours(8);}}
     static double Price(object obj){
         double v;
@@ -107,7 +145,7 @@ internal sealed class MarketFeed {
         }else{
             var q=js.Deserialize<Quote>(json);
             Quote.Lines bars;
-            if(q.code!=20000||!q.data.candle.TryGetValue(symbol,out bars)||bars.securities_type!=(index==1?"forex":"bond"))throw new InvalidDataException();
+            if(q.code!=20000||!q.data.candle.TryGetValue(symbol,out bars)||bars.securities_type!=types[index])throw new InvalidDataException();
             int t=Array.IndexOf(q.data.fields,"tick_at"),c=Array.IndexOf(q.data.fields,"close_px");
             if(t<0||c<0)throw new InvalidDataException();
             foreach(var row in bars.lines){
@@ -149,12 +187,24 @@ internal sealed class MarketFeed {
             else historyDue=Beijing.AddMinutes(3);
         }
         MinuteFailed=ticks==null;
-        if(ticks!=null)minutes=ticks;
+        if(ticks!=null)minutes=index==0?MergeGold(minutes,ticks):ticks;
     }
-    public MarketSeries Range(int period){
-        return Range(period,minutes,daily);
+    internal static MarketPoint[] MergeGold(MarketPoint[] old,MarketPoint[] current){
+        // The exchange returns only the active trading date. Retain the previous
+        // session's actual observations across a 20:00 rollover in this process.
+        if(old.Length==0)return current;
+        if(current.Last().At<old.Last().At)return old;
+        var start=current.Last().At.AddDays(-1);
+        return old.Where(p=>p.At>=start&&p.At<current[0].At).Concat(current).ToArray();
     }
-    internal MarketSeries Range(int period,MarketPoint[] minutes,MarketPoint[] daily){
+    public DateTime AxisEnd(int period){
+        var tick=minutes.LastOrDefault();
+        if(MarketAxis.IsIntraday(period))return tick==null?DateTime.MinValue:tick.At;
+        DateTime date=tick==null?DateTime.MinValue:Session(tick.At);
+        return daily.Length>0&&daily.Last().At>date?daily.Last().At:date;
+    }
+    public MarketSeries Range(MarketAxis axis){return Range(axis,minutes,daily);}
+    internal MarketSeries Range(MarketAxis axis,MarketPoint[] minutes,MarketPoint[] daily){
         var chart=new MarketSeries();
         var last=minutes.LastOrDefault();
         if(last==null&&daily.Length==0)return chart;
@@ -164,20 +214,18 @@ internal sealed class MarketFeed {
         }
         chart.Latest=last;chart.TradeDate=date;
         var previous=daily.Where(p=>p.At<date).ToList();
-        if(period==0){
+        if(axis.Intraday){
             chart.Reference=previous.LastOrDefault();
-            if(!chart.DailyOnly)chart.Points=minutes.Where(p=>Session(p.At)==date).ToArray();
-            else if(index==0&&daily.Length>=2){
-                chart.CloseHistory=true;
-                chart.Points=daily.Skip(Math.Max(0,daily.Length-5)).ToArray();
-            }
+            chart.Points=minutes.Where(axis.Contains).ToArray();
+            if(index==0&&chart.Points.Length==0&&daily.Length>=2)
+                chart.Closes=daily.Skip(Math.Max(0,daily.Length-5)).ToArray();
         }else{
-            var cutoff=period==1?date.AddDays(-7):period==2?date.AddMonths(-1):date.AddYears(-1);
+            var cutoff=axis.Start;
             var start=previous.LastOrDefault(p=>p.At<=cutoff);
-            chart.Partial=start==null||start.At<cutoff.AddDays(-12);
+            chart.Partial=date<=cutoff||start==null||start.At<cutoff.AddDays(-12);
             if(!chart.Partial)chart.Reference=start;
             previous.Add(new MarketPoint(date,last.Value));
-            chart.Points=previous.Where(p=>p.At>cutoff||p==chart.Reference).ToArray();
+            chart.Points=previous.Where(axis.Contains).ToArray();
         }
         return chart;
     }

@@ -14,7 +14,7 @@ namespace Pulse {
 internal sealed class MarketsPage:Grid {
     Grid ui;
     Button[] periods;
-    readonly MarketRow[] rows=new MarketRow[3];
+    readonly MarketRow[] rows=new MarketRow[4];
     readonly DispatcherTimer timer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMinutes(1)};
     int period;
     bool busy;
@@ -32,9 +32,10 @@ internal sealed class MarketsPage:Grid {
         string status=ui==null?"":Get<TextBlock>("MarketStatus").Text;
         Children.Clear();ui=GoldSkin.Load("Markets.xaml");Children.Add(ui);
         GoldSkin.Trim(ui,null,"MarketRefresh");
-        for(int i=0;i<3;i++)rows[i]=new MarketRow(Get<Grid>("Line"+(i+1)),i,rows[i]==null?new MarketFeed(i):rows[i].Feed);
-        periods=new[]{"Day","Week","Month","Year"}.Select(s=>Get<Button>("Market"+s)).ToArray();
-        for(int i=0;i<4;i++){int n=i;periods[i].Click+=(s,e)=>{period=n;Display();};}
+        for(int i=0;i<rows.Length;i++)
+            rows[i]=new MarketRow(Get<Grid>("Line"+(i+1)),i,rows[i]==null?new MarketFeed(i):rows[i].Feed,Hover);
+        periods=new[]{"Day","Week","Month","Year","Detail"}.Select(s=>Get<Button>("Market"+s)).ToArray();
+        for(int i=0;i<periods.Length;i++){int n=i;periods[i].Click+=(s,e)=>{period=n;Display();};}
         Get<Button>("MarketRefresh").Click+=(s,e)=>LoadQuotes(true);
         Get<Button>("MarketRefresh").IsEnabled=!busy;
         Get<TextBlock>("MarketStatus").Text=status;
@@ -43,17 +44,24 @@ internal sealed class MarketsPage:Grid {
         ui.Background=Brushes.Transparent;
         Display();
     }
+    void Hover(DateTime? at){foreach(var row in rows)row.Plot.Highlight(at);}
     void Display(){
-        Get<TextBlock>("SpanTitle").Text=new[]{"交易日分时","近一周","近一个月","近一年"}[period];
-        for(int i=0;i<4;i++){
-            periods[i].Background=i==period?(GoldSkin.Enabled?GoldSkin.Metal:ColorKit.B(ColorKit.Matrix?"8DECC4":"92D5FF")):Brushes.Transparent;
+        var end=rows.Max(row=>row.Feed.AxisEnd(period));
+        if(end==DateTime.MinValue)end=MarketFeed.Beijing;
+        var axis=new MarketAxis(period,end);
+        var title=Get<TextBlock>("SpanTitle");
+        title.Text=period==0?axis.Start.ToString("MM-dd")+" 至 "+axis.End.ToString("MM-dd"):new[]{"","近一周","近一个月","近一年","近 3 小时"}[period];
+        string format=axis.Intraday?"yyyy-MM-dd HH:mm":"yyyy-MM-dd";
+        title.ToolTip=axis.Start.ToString(format)+" 至 "+axis.End.ToString(format)+(axis.Intraday?"  北京时间":"  交易日");
+        for(int i=0;i<periods.Length;i++){
+            periods[i].Background=i==period?Glass.Accent:Brushes.Transparent;
             periods[i].Foreground=ColorKit.B(i==period?"08201A":"C9DEDB");
         }
-        foreach(var row in rows)row.Display(period);
+        foreach(var row in rows)row.Display(axis);
     }
     async Task Update(int i,bool force){
         await rows[i].Feed.Refresh(force);
-        rows[i].Display(period);
+        Display();
     }
     async void LoadQuotes(bool force){
         if(busy||!IsVisible)return;
@@ -73,42 +81,43 @@ internal sealed class MarketsPage:Grid {
 internal sealed class MarketRow {
     public readonly MarketFeed Feed;
     readonly int index;
-    readonly string color,fmt;
+    readonly string fmt;
     readonly TextBlock value,move,reference,stamp;
-    readonly MarketPlot plot;
+    public readonly MarketPlot Plot;
     static readonly CultureInfo inv=CultureInfo.InvariantCulture;
     static TextBlock Label(Panel parent,string text,string ink,double size,double top){
         var t=new TextBlock{Text=text,Foreground=ColorKit.B(ink),FontSize=size,Margin=new Thickness(0,top,0,0),VerticalAlignment=VerticalAlignment.Center};
         parent.Children.Add(t);return t;
     }
-    public MarketRow(Grid grid,int i,MarketFeed feed){
+    public MarketRow(Grid grid,int i,MarketFeed feed,Action<DateTime?> hover){
         index=i;Feed=feed;
-        color=new[]{"F1C87E","66E3C1","8EBFFF"}[i];
-        fmt=i==0?"F2":i==1?"F4":"F3";
-        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(195)});
+        fmt=i<=1?"F2":i==2?"F4":"F3";
+        string unit=new[]{"元/克","美元/盎司","点","%"}[i];
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(184)});
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         var left=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(3,0,0,0)};
         grid.Children.Add(left);
         var title=new StackPanel{Orientation=Orientation.Horizontal};
         left.Children.Add(title);
-        Label(title,new[]{"黄金","美元指数","10 年期美债"}[i],color,15,0).FontWeight=FontWeights.SemiBold;
-        Label(title,new[]{"   Au99.99","   DXY","   收益率"}[i],"A4BABA",12,2);
+        Label(title,new[]{"国内黄金","国际现货黄金","美元指数","10 年期美债"}[i],MarketPlot.Accent,14,0).FontWeight=FontWeights.SemiBold;
+        Label(title,new[]{"   Au99.99","   XAU/USD","   DXY","   收益率"}[i],"A4BABA",11.5,2);
         var price=new StackPanel{Orientation=Orientation.Horizontal};
         left.Children.Add(price);
-        value=Label(price,"—","F2FAF9",31,0);value.FontWeight=FontWeights.SemiBold;
-        Label(price,new[]{"  元/克","  点"," %"}[i],"C1D3D1",13,11);
-        move=Label(left,"","A3BBBE",14,0);
-        reference=Label(left,"","ACC0C1",12,7);
-        stamp=Label(left,"","98ADB0",12,2);
-        plot=new MarketPlot(color,fmt,new[]{" 元/克"," 点","%"}[i]);
-        Grid.SetColumn(plot,1);grid.Children.Add(plot);
+        value=Label(price,"—","F2FAF9",25,0);value.FontWeight=FontWeights.SemiBold;
+        Label(price,"  "+unit,"C1D3D1",12,7);
+        move=Label(left,"","A3BBBE",13,0);
+        reference=Label(left,"","ACC0C1",11.5,3);
+        stamp=Label(left,"","98ADB0",11.5,1);
+        if(i==1)stamp.ToolTip="国际现货黄金 XAU/USD，美元/金衡盎司。分时为 5 分钟报价，休市或缺报时留空。";
+        Plot=new MarketPlot(fmt,(i==3?"":" ")+unit,hover);
+        Grid.SetColumn(Plot,1);grid.Children.Add(Plot);
     }
     static string Signed(double n,string format){return (n>0?"+":"")+n.ToString(format,inv);}
-    public void Display(int period){
-        var data=Feed.Range(period);
+    public void Display(MarketAxis axis){
+        var data=Feed.Range(axis);
         bool failed=Feed.MinuteFailed||Feed.HistoryFailed;
         var last=data.Latest;
-        plot.Set(data.Points,period,failed?"暂无可用行情":last==null?"读取行情中…":"分时数据暂缺",data.CloseHistory);
+        Plot.Set(data,axis,failed?"本时段行情暂缺":last==null?"读取行情中…":"本时段暂无报价");
         if(last==null){
             move.Text=failed?"获取失败":"正在读取…";return;
         }
@@ -122,93 +131,118 @@ internal sealed class MarketRow {
         if(basis==null){
             move.Foreground=ColorKit.B("A4BABA");move.Text="涨跌暂缺";reference.Text=data.Partial?"区间历史不足":"缺少前收盘";reference.ToolTip=null;
         }else{
-            double delta=Math.Round(last.Value-basis.Value,index==0?2:index==1?4:3);
-            move.Text=index==2?Signed(delta*100,"F1")+" 基点":
+            double delta=Math.Round(last.Value-basis.Value,index<=1?2:index==2?4:3);
+            move.Text=index==3?Signed(delta*100,"F1")+" 基点":
                 Signed(delta,fmt)+"   "+Signed(100*delta/basis.Value,"F2")+"%";
             move.Foreground=ColorKit.B(delta>0?"FF9087":delta<0?"61DCA9":"BDD1D1");
-            reference.Text=(period==0?"前收  ":basis.At.ToString("yy-MM-dd")+"   ")+basis.Value.ToString(fmt,inv)+(index==2?"%":"");
+            reference.Text=(axis.Intraday?"前收  ":basis.At.ToString("yy-MM-dd")+"   ")+basis.Value.ToString(fmt,inv)+(index==3?"%":"");
             reference.ToolTip="比较基准  "+basis.At.ToString("yyyy-MM-dd")+" 收盘";
         }
     }
 }
 
 internal sealed class MarketPlot:FrameworkElement {
+    // Mapped once by ColorKit to green, champagne or ice blue for every instrument.
+    internal const string Accent="75F6A2";
     static readonly CultureInfo inv=CultureInfo.InvariantCulture;
     static readonly Typeface face=new Typeface("Segoe UI, Microsoft YaHei UI");
-    readonly string color,fmt,unit;
+    readonly string fmt,unit;
     MarketPoint[] points=new MarketPoint[0];
-    int period,hover=-1;
-    bool closeHistory;
+    MarketAxis axis;
+    DateTime? cursor;
     string message="";
-    const double right=60,left=9;
-    public MarketPlot(string ink,string format,string suffix){
-        color=ink;fmt=format;unit=suffix;
+    const double right=59,left=7;
+    public MarketPlot(string format,string suffix,Action<DateTime?> hover){
+        fmt=format;unit=suffix;
         Cursor=Cursors.Cross;
         MouseMove+=(s,e)=>{
-            if(points.Length<2)return;
+            if(axis==null)return;
             double fraction=(e.GetPosition(this).X-left)/Math.Max(1,ActualWidth-right-left);
-            int i=Math.Max(0,Math.Min(points.Length-1,(int)Math.Round(fraction*(points.Length-1))));
-            if(hover!=i){hover=i;InvalidateVisual();}
+            hover(axis.At(fraction));
         };
-        MouseLeave+=(s,e)=>{hover=-1;InvalidateVisual();};
+        MouseLeave+=(s,e)=>hover(null);
     }
-    public void Set(MarketPoint[] values,int mode,string empty,bool closes){
-        points=values;closeHistory=closes;period=closes?1:mode;message=empty;hover=-1;InvalidateVisual();
+    public void Highlight(DateTime? at){
+        if(cursor==at)return;
+        cursor=at;InvalidateVisual();
+    }
+    public void Set(MarketSeries data,MarketAxis scale,string empty){
+        points=data.Points;axis=scale;message=empty;cursor=null;ToolTip=null;
+        if(data.Closes.Length>0){
+            message="分时暂缺  ·  近期收盘价见悬浮提示";
+            ToolTip=String.Join("\n",data.Closes.Select(p=>p.At.ToString("yyyy-MM-dd")+"    "+p.Value.ToString(fmt,inv)+unit));
+        }
+        InvalidateVisual();
     }
     FormattedText Text(string text,string ink,double size){
         return new FormattedText(text,inv,FlowDirection.LeftToRight,face,size,ColorKit.B(ink),VisualTreeHelper.GetDpi(this).PixelsPerDip);
     }
-    protected override void OnRender(DrawingContext dc){
-        double w=ActualWidth,h=ActualHeight,span=w-left-right,top=25,bottom=h-36;
-        if(span<130||bottom<=top)return;
-        dc.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,w,h));
-        if(closeHistory){
-            dc.DrawText(Text("分时暂缺  ·  近 "+points.Length+" 个交易日收盘价","E4BB76",12),new Point(left,5));
-            top+=10;
+    void DrawRun(DrawingContext dc,Point[] v,int start,int end,double bottom,Pen pen,Brush fill){
+        if(start==end){dc.DrawEllipse(pen.Brush,null,v[start],2,2);return;}
+        var area=new StreamGeometry();
+        using(var g=area.Open()){
+            g.BeginFigure(new Point(v[start].X,bottom),true,false);
+            g.LineTo(v[start],false,false);
+            for(int i=start+1;i<=end;i++)g.LineTo(v[i],true,true);
+            g.LineTo(new Point(v[end].X,bottom),false,false);
         }
-        if(points.Length<2){
-            var empty=Text(points.Length==1?"等待更多行情点":message,"AEC6C5",13);
-            dc.DrawText(empty,new Point((w-empty.Width)/2,h/2-9));return;
+        area.Freeze();dc.DrawGeometry(fill,pen,area);
+    }
+    protected override void OnRender(DrawingContext dc){
+        double w=ActualWidth,h=ActualHeight,span=w-left-right,top=16,bottom=h-28;
+        if(axis==null||span<130||bottom<=top)return;
+        dc.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,w,h));
+        var grid=ColorKit.Stroke("2295BAC2",1);
+        bool intraday=axis.Intraday;
+        for(int j=0;j<=4;j++){
+            var at=axis.Tick(j);
+            string pattern=intraday?((j==0||j==4)&&span>=360?"MM-dd HH:mm":"HH:mm"):axis.Period==3?"yy-MM-dd":"MM-dd";
+            var label=Text(at.ToString(pattern,inv),"99AFB3",11);
+            double x=left+span*axis.Fraction(at);
+            dc.DrawLine(grid,new Point(x,top),new Point(x,bottom));
+            dc.DrawText(label,new Point(j==0?left:j==4?x-label.Width:x-label.Width/2,bottom+6));
+        }
+        double guide=cursor.HasValue?left+span*axis.Fraction(cursor.Value):0;
+        if(cursor.HasValue)dc.DrawLine(ColorKit.Stroke("A0"+Accent,1),new Point(guide,top),new Point(guide,bottom));
+        if(points.Length==0){
+            var empty=Text(message,"AEC6C5",12);
+            dc.DrawText(empty,new Point(left+(span-empty.Width)/2,(top+bottom-empty.Height)/2));return;
         }
         double low=points.Min(p=>p.Value),high=points.Max(p=>p.Value);
         if(high==low){double tick=fmt=="F2"?.01:fmt=="F4"?.0001:.001;high+=tick;low-=tick;}
-        var grid=ColorKit.Stroke("2295BAC2",1);
         for(int j=0;j<3;j++){
             double y=Math.Round(top+(bottom-top)*j/2)+.5;
             dc.DrawLine(grid,new Point(left,y),new Point(left+span,y));
-            var axis=Text((high-(high-low)*j/2).ToString(fmt,inv),"99AFB3",11.5);
-            dc.DrawText(axis,new Point(w-axis.Width,y-axis.Height/2));
+            var label=Text((high-(high-low)*j/2).ToString(fmt,inv),"99AFB3",11.5);
+            dc.DrawText(label,new Point(w-label.Width,y-label.Height/2));
         }
-        double step=span/(points.Length-1);
-        int ticks=Math.Min(points.Length,period==3?4:5);
-        for(int j=0;j<ticks;j++){
-            int k=(int)Math.Round((points.Length-1)*j/(ticks-1.0));
-            var axis=Text(points[k].At.ToString(period==0?"HH:mm":period==3?"yy-MM-dd":"MM-dd"),"99AFB3",11.5);
-            double x=left+step*k;
-            dc.DrawText(axis,new Point(j==0?left:j==ticks-1?x-axis.Width:x-axis.Width/2,bottom+8));
+        var vertices=points.Select(p=>new Point(left+span*axis.Fraction(p.At),top+(high-p.Value)*(bottom-top)/(high-low))).ToArray();
+        if(intraday&&!cursor.HasValue&&vertices[0].X-left>175){
+            var note=Text(points[0].At.ToString("HH:mm",inv)+" 起有分时数据","99AFB3",11.5);
+            dc.DrawText(note,new Point(left+12,top+(bottom-top)/4-note.Height/2));
         }
-        var vertices=points.Select((p,i)=>new Point(left+i*step,top+(high-p.Value)*(bottom-top)/(high-low))).ToArray();
-        var area=new StreamGeometry();
-        using(var g=area.Open()){
-            g.BeginFigure(new Point(left,bottom),true,false);
-            g.LineTo(vertices[0],false,false);
-            for(int i=1;i<vertices.Length;i++)g.LineTo(vertices[i],true,true);
-            g.LineTo(new Point(left+span,bottom),false,false);
+        var pen=new Pen(ColorKit.B(Accent),1.6){LineJoin=PenLineJoin.Round};
+        var fill=ColorKit.Blend("42"+Accent,"02"+Accent,90);
+        int start=0;
+        for(int i=1;i<=points.Length;i++){
+            // Keep market closures and missing intraday bars visible as gaps.
+            if(i<points.Length&&(!intraday||(points[i].At-points[i-1].At).TotalMinutes<=5))continue;
+            DrawRun(dc,vertices,start,i-1,bottom,pen,fill);start=i;
         }
-        area.Freeze();
-        var pen=new Pen(ColorKit.B(color),1.65){LineJoin=PenLineJoin.Round};
-        dc.DrawGeometry(ColorKit.Blend("42"+color,"02"+color,90),pen,area);
-        if(points.Length<=10)foreach(var p in vertices)dc.DrawEllipse(ColorKit.B(color),null,p,2.5,2.5);
-        var pos=vertices[hover<0?vertices.Length-1:hover];
-        dc.DrawEllipse(ColorKit.B("34"+color),null,pos,7,7);
-        dc.DrawEllipse(ColorKit.B(color),null,pos,3.3,3.3);
-        if(hover<0)return;
-        dc.DrawLine(ColorKit.Stroke("A0"+color,1),new Point(pos.X,top),new Point(pos.X,bottom));
-        var sample=points[hover];
-        var hint=Text(sample.At.ToString(period==0?"MM-dd HH:mm":"yyyy-MM-dd")+"    "+sample.Value.ToString(fmt,inv)+unit,"F1FAF8",12);
-        double hx=Math.Max(0,Math.Min(pos.X-hint.Width/2-8,w-hint.Width-17));
-        double hy=pos.Y>(top+bottom)/2?top-6:bottom-20;
-        dc.DrawRoundedRectangle(ColorKit.B("F412232D"),ColorKit.Stroke("66"+color,1),new Rect(hx,hy,hint.Width+16,26),5,5);
+        if(points.Length<=10)foreach(var p in vertices)dc.DrawEllipse(pen.Brush,null,p,2.4,2.4);
+        int index=cursor.HasValue?axis.Nearest(points,cursor.Value):points.Length-1;
+        if(index>=0){
+            var pos=vertices[index];
+            dc.DrawEllipse(ColorKit.B("34"+Accent),null,pos,6,6);
+            dc.DrawEllipse(pen.Brush,null,pos,3,3);
+        }
+        if(!cursor.HasValue)return;
+        DateTime time=index<0?cursor.Value:points[index].At;
+        string value=index<0?"无报价":points[index].Value.ToString(fmt,inv)+unit;
+        var hint=Text(time.ToString(intraday?"MM-dd HH:mm":"yyyy-MM-dd",inv)+"    "+value,"F1FAF8",12);
+        double hx=Math.Max(0,Math.Min(guide-hint.Width/2-8,w-hint.Width-17));
+        double hy=index<0||vertices[index].Y>(top+bottom)/2?top-6:bottom-20;
+        dc.DrawRoundedRectangle(ColorKit.B("F412232D"),ColorKit.Stroke("66"+Accent,1),new Rect(hx,hy,hint.Width+16,26),5,5);
         dc.DrawText(hint,new Point(hx+8,hy+4));
     }
 }

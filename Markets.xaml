@@ -15,8 +15,8 @@
    </ControlTemplate></Setter.Value></Setter>
   </Style>
  </Grid.Resources>
- <Grid Margin="22,0">
-  <Grid.RowDefinitions><RowDefinition Height="60"/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition Height="39"/></Grid.RowDefinitions>
+ <Grid Margin="18,0">
+  <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition Height="32"/></Grid.RowDefinitions>
   <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
    <TextBlock Text="市场行情" FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center"/>
    <TextBlock Name="SpanTitle" Foreground="#A3B8BA" VerticalAlignment="Center" Margin="14,2,0,0"/>
@@ -24,7 +24,8 @@
   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
    <Border Background="#10B6D3D8" BorderBrush="#21C3E3E9" BorderThickness="1" CornerRadius="8" Padding="2">
     <StackPanel Orientation="Horizontal">
-     <Button Name="MarketDay" Content="日" ToolTip="最近交易日分时 · 对比前收盘"/>
+     <Button Name="MarketDetail" Content="3h" ToolTip="放大最近 3 小时 · 各品种相对前收盘"/>
+     <Button Name="MarketDay" Content="24h" ToolTip="最近 24 小时 · 各品种相对前收盘"/>
      <Button Name="MarketWeek" Content="周" ToolTip="近一周"/>
      <Button Name="MarketMonth" Content="月" ToolTip="近一个月"/>
      <Button Name="MarketYear" Content="年" ToolTip="近一年"/>
@@ -37,7 +38,8 @@
   <Border Grid.Row="1" BorderBrush="#25A1C5C8" BorderThickness="0,1,0,0"><Grid Name="Line1"/></Border>
   <Border Grid.Row="2" BorderBrush="#25A1C5C8" BorderThickness="0,1,0,0"><Grid Name="Line2"/></Border>
   <Border Grid.Row="3" BorderBrush="#25A1C5C8" BorderThickness="0,1,0,0"><Grid Name="Line3"/></Border>
-  <Border Grid.Row="4" BorderBrush="#25A1C5C8" BorderThickness="0,1,0,0">
+  <Border Grid.Row="4" BorderBrush="#25A1C5C8" BorderThickness="0,1,0,0"><Grid Name="Line4"/></Border>
+  <Border Grid.Row="5" BorderBrush="#25A1C5C8" BorderThickness="0,1,0,0">
    <Grid TextElement.FontSize="12" TextElement.Foreground="#9CB3B7">
     <TextBlock VerticalAlignment="Center" Text="上金所 · 华尔街见闻     北京时间，行情可能延迟"/>
     <TextBlock Name="MarketStatus" HorizontalAlignment="Right" VerticalAlignment="Center"/>
