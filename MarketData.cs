@@ -18,7 +18,7 @@ internal sealed class MarketPoint {
 internal sealed class MarketSeries {
     public MarketPoint[] Points=new MarketPoint[0];
     public MarketPoint Latest,Reference;
-    public bool DailyOnly,Partial;
+    public bool DailyOnly,Partial,CloseHistory;
     public DateTime TradeDate;
 }
 
@@ -66,10 +66,19 @@ internal sealed class MarketFeed {
         }
         public sealed class Lines {public object[][] lines{get;set;} public string securities_type{get;set;}}
     }
-    internal MarketPoint[] Parse(string json,bool dayBars){
+    // Au99.99 labels the whole session with its trading date. Monday's night
+    // session runs from Friday evening into Saturday, followed by Monday's day session.
+    static DateTime GoldTime(DateTime tradeDate,TimeSpan clock){
+        if(clock.Hours>=20||clock.Hours<3){
+            var evening=tradeDate.AddDays(tradeDate.DayOfWeek==DayOfWeek.Monday?-3:-1);
+            return evening.AddDays(clock.Hours<3?1:0)+clock;
+        }
+        return tradeDate+clock;
+    }
+    internal MarketPoint[] Parse(string json,bool dayBars){return ParseAt(json,dayBars,Beijing);}
+    internal MarketPoint[] ParseAt(string json,bool dayBars,DateTime now){
         var js=new JavaScriptSerializer();
         var rows=new SortedDictionary<DateTime,double>();
-        var now=Beijing;
         if(index==0){
             var gold=js.Deserialize<Gold>(json);
             if(dayBars){
@@ -82,14 +91,15 @@ internal sealed class MarketFeed {
             }else{
                 DateTime stamp;
                 if(gold.heyue!=symbol||!DateTime.TryParseExact(gold.delaystr,"yyyy年M月d日 H:mm:ss",inv,DateTimeStyles.AllowWhiteSpaces,out stamp)
-                    ||stamp>now.AddMinutes(3)||gold.times.Length!=gold.data.Length)throw new InvalidDataException();
+                    ||gold.times==null||gold.data==null||gold.times.Length!=gold.data.Length)throw new InvalidDataException();
+                DateTime cutoff=GoldTime(stamp.Date,stamp.TimeOfDay);
+                if(cutoff>now.AddMinutes(3))throw new InvalidDataException();
                 // The exchange pre-fills the rest of the day. Never chart those placeholders.
-                var evening=stamp.Hour>=20?stamp.Date:stamp.Date.AddDays(-1);
                 for(int i=0;i<gold.times.Length;i++){
                     TimeSpan time;
                     if(!TimeSpan.TryParseExact(gold.times[i],@"hh\:mm",inv,out time))continue;
-                    var at=evening.AddDays(time.Hours<20?1:0)+time;
-                    if(at>stamp)continue;
+                    var at=GoldTime(stamp.Date,time);
+                    if(at>cutoff||at>now)continue;
                     double v=Price(gold.data[i]);
                     if(v>0)rows[at]=v;
                 }
@@ -142,6 +152,9 @@ internal sealed class MarketFeed {
         if(ticks!=null)minutes=ticks;
     }
     public MarketSeries Range(int period){
+        return Range(period,minutes,daily);
+    }
+    internal MarketSeries Range(int period,MarketPoint[] minutes,MarketPoint[] daily){
         var chart=new MarketSeries();
         var last=minutes.LastOrDefault();
         if(last==null&&daily.Length==0)return chart;
@@ -154,6 +167,10 @@ internal sealed class MarketFeed {
         if(period==0){
             chart.Reference=previous.LastOrDefault();
             if(!chart.DailyOnly)chart.Points=minutes.Where(p=>Session(p.At)==date).ToArray();
+            else if(index==0&&daily.Length>=2){
+                chart.CloseHistory=true;
+                chart.Points=daily.Skip(Math.Max(0,daily.Length-5)).ToArray();
+            }
         }else{
             var cutoff=period==1?date.AddDays(-7):period==2?date.AddMonths(-1):date.AddYears(-1);
             var start=previous.LastOrDefault(p=>p.At<=cutoff);

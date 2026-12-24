@@ -12,7 +12,12 @@
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style x:Key="caption" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Width" Value="36"/><Setter Property="Height" Value="30"/><Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="0"/></Style>
+  <Style x:Key="captionFocus" TargetType="Control">
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control">
+      <Border Margin="2" CornerRadius="6" BorderThickness="1" BorderBrush="#A875F6A2" IsHitTestVisible="False"/>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="caption" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="FocusVisualStyle" Value="{StaticResource captionFocus}"/><Setter Property="Width" Value="36"/><Setter Property="Height" Value="30"/><Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="0"/></Style>
   <Style x:Key="tab" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Width" Value="95"/><Setter Property="Height" Value="30"/></Style>
   <Style x:Key="muted" TargetType="TextBlock"><Setter Property="Foreground" Value="#93A8BF"/><Setter Property="FontSize" Value="12"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
   <Style x:Key="num" TargetType="TextBlock"><Setter Property="Foreground" Value="#E4F3FF"/><Setter Property="FontSize" Value="22"/><Setter Property="FontFamily" Value="Bahnschrift, Microsoft YaHei UI"/><Setter Property="Margin" Value="0,6,0,0"/></Style>

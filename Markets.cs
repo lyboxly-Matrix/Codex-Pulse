@@ -108,11 +108,13 @@ internal sealed class MarketRow {
         var data=Feed.Range(period);
         bool failed=Feed.MinuteFailed||Feed.HistoryFailed;
         var last=data.Latest;
-        plot.Set(data.Points,period,failed?"暂无可用行情":last==null?"读取行情中…":"分时数据暂缺");
+        plot.Set(data.Points,period,failed?"暂无可用行情":last==null?"读取行情中…":"分时数据暂缺",data.CloseHistory);
         if(last==null){
             move.Text=failed?"获取失败":"正在读取…";return;
         }
         value.Text=last.Value.ToString(fmt,inv);
+        if(index==0)stamp.ToolTip="上金所 Au99.99  ·  交易日 "+data.TradeDate.ToString("yyyy-MM-dd",inv)+
+            "\n北京时间 09:00–15:30、20:00–次日 02:30，夜盘计入下一交易日。\n行情有延迟，节假日以交易所公告为准。";
         stamp.Text=last.At.ToString(data.DailyOnly?"MM-dd 收盘":"MM-dd  HH:mm")+
             (Feed.MinuteFailed?"  ·  分时未更新":Feed.HistoryFailed?"  ·  历史未更新":"");
         stamp.Foreground=ColorKit.B(failed?"E4BB76":"98ADB0");
@@ -136,6 +138,7 @@ internal sealed class MarketPlot:FrameworkElement {
     readonly string color,fmt,unit;
     MarketPoint[] points=new MarketPoint[0];
     int period,hover=-1;
+    bool closeHistory;
     string message="";
     const double right=60,left=9;
     public MarketPlot(string ink,string format,string suffix){
@@ -149,8 +152,8 @@ internal sealed class MarketPlot:FrameworkElement {
         };
         MouseLeave+=(s,e)=>{hover=-1;InvalidateVisual();};
     }
-    public void Set(MarketPoint[] values,int mode,string empty){
-        points=values;period=mode;message=empty;hover=-1;InvalidateVisual();
+    public void Set(MarketPoint[] values,int mode,string empty,bool closes){
+        points=values;closeHistory=closes;period=closes?1:mode;message=empty;hover=-1;InvalidateVisual();
     }
     FormattedText Text(string text,string ink,double size){
         return new FormattedText(text,inv,FlowDirection.LeftToRight,face,size,ColorKit.B(ink),VisualTreeHelper.GetDpi(this).PixelsPerDip);
@@ -159,6 +162,10 @@ internal sealed class MarketPlot:FrameworkElement {
         double w=ActualWidth,h=ActualHeight,span=w-left-right,top=25,bottom=h-36;
         if(span<130||bottom<=top)return;
         dc.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,w,h));
+        if(closeHistory){
+            dc.DrawText(Text("分时暂缺  ·  近 "+points.Length+" 个交易日收盘价","E4BB76",12),new Point(left,5));
+            top+=10;
+        }
         if(points.Length<2){
             var empty=Text(points.Length==1?"等待更多行情点":message,"AEC6C5",13);
             dc.DrawText(empty,new Point((w-empty.Width)/2,h/2-9));return;

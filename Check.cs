@@ -8,6 +8,35 @@ using System.IO;
 namespace Pulse {
 static class Check {
     static void Assert(bool test,string s){if(!test)throw new Exception(s);}
+    static void CheckMarkets(){
+        var feed=new MarketFeed(0);
+        Func<string,string> json=stamp=>"{\"heyue\":\"Au99.99\",\"delaystr\":\""+stamp+
+            "\",\"times\":[\"20:00\",\"22:33\",\"22:34\",\"23:59\",\"00:00\",\"02:30\",\"09:00\",\"15:30\"],"+
+            "\"data\":[781,782,783,784,785,786,787,788]}";
+        var thu=new DateTime(2026,12,24);
+        var bars=Enumerable.Range(0,7).Select(i=>new MarketPoint(thu.AddDays(i-6),770+i)).ToArray();
+        var ticks=feed.ParseAt(json("2026年12月25日 22:33:58"),false,thu.AddHours(22).AddMinutes(37));
+        var day=feed.Range(0,ticks,bars);
+        Assert(day.Points.Length==2&&day.Latest.Value==782&&day.Latest.At==thu.AddHours(22).AddMinutes(33),"night cutoff");
+        Assert(day.TradeDate==thu.AddDays(1)&&day.Reference==bars.Last()&&!day.DailyOnly,"next session and reference");
+        var fri=thu.AddDays(1);
+        var sat=fri.AddDays(1);
+        var mon=fri.AddDays(3);
+        var friday=feed.ParseAt(json("2026年12月28日 20:00:00"),false,fri.AddHours(20));
+        Assert(friday.Length==1&&friday[0].At==fri.AddHours(20)&&feed.Session(friday[0].At)==mon,"Friday open");
+        var midnight=feed.ParseAt(json("2026年12月28日 00:00:12"),false,sat.AddMinutes(1));
+        Assert(midnight.Length==5&&midnight.Last().At==sat&&midnight.All(p=>feed.Session(p.At)==mon),"weekend midnight");
+        var monday=feed.ParseAt(json("2026年12月28日 09:00:00"),false,mon.AddHours(9));
+        Assert(monday.Length==7&&monday.Last().At==mon.AddHours(9)&&monday[5].At==sat.AddHours(2.5),"Monday day session");
+        var fallback=feed.Range(0,new MarketPoint[0],bars);
+        Assert(fallback.DailyOnly&&fallback.CloseHistory&&fallback.Points.SequenceEqual(bars.Skip(2))&&fallback.Reference==bars[5],"close history");
+        Assert(!feed.Range(1,ticks,bars).CloseHistory,"weekly series");
+        bool rejected=false;
+        try{feed.ParseAt(json("2026年12月25日 22:33:58"),false,thu.AddHours(20));}
+        catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"future exchange timestamp");
+        Console.WriteLine("Gold night, midnight, weekend, placeholders, reference and close history checks passed.");
+    }
     static void CheckCalendar(){
         Assert(new Almanac(new DateTime(2026,2,16)).Label=="除夕","short New Year's Eve");
         var festival=new Almanac(new DateTime(2026,2,17));
@@ -121,6 +150,7 @@ static class Check {
     }
     static int Main(string[] args){
         try{
+            if(args.Contains("markets")){CheckMarkets();return 0;}
             if(args.Contains("calendar")){CheckCalendar();return 0;}
             if(args.Contains("weather")){CheckWeather();return 0;}
             if(args.Contains("trends")){CheckTrends();return 0;}

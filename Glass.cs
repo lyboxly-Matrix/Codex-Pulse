@@ -94,7 +94,8 @@ public partial class PanelWindow {
         g.Freeze();root.Background=g;
     }
     void FinishFrame(){
-        Glass.Soften(root,"FrameTop",.47);
+        // Full-frame glass can expose DWM's native buttons underneath our own.
+        // Keep only the caption strip opaque and leave the body tint adjustable.
         Glass.Soften(root,"Hero",.19);
         Glass.Soften(root,"MetalStats",GoldSkin.Enabled?.62:.44);
         Glass.Soften(root,"FrameFoot",.42);

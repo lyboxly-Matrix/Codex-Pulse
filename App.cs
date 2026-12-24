@@ -20,7 +20,7 @@ using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("Codex Pulse")]
 [assembly:AssemblyDescription("Codex 网络监视器、天气、万年历、持仓与市场行情")]
-[assembly:AssemblyVersion("1.12.0.0")]
+[assembly:AssemblyVersion("1.12.1.0")]
 namespace Pulse {
 internal static class Program {
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
