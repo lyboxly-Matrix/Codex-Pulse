@@ -66,6 +66,9 @@
   </Grid>
   <TextBlock Name="Wordmark" VerticalAlignment="Center" FontFamily="Segoe UI" FontWeight="SemiBold" Foreground="#F0FFF5"><Run Text="Codex "/><Run Text="Pulse" Foreground="#7BF7AB"/></TextBlock>
   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Name="Caption">
+    <Button Name="MarketSwitch" Height="29" Padding="10,0" Margin="0,0,6,0" Background="#14302E" BorderBrush="#28564C" Foreground="#B5EADB" FontSize="12" AutomationProperties.Name="市场"/>
+    <Button Name="StockSwitch" Height="29" Padding="10,0" Margin="0,0,6,0" Background="#14302E" BorderBrush="#28564C" Foreground="#B5EADB" FontSize="12" AutomationProperties.Name="持仓"/>
+    <Button Name="WeatherSwitch" Height="29" Padding="11,0" Margin="0,0,6,0" Background="#163D36" BorderBrush="#28564C" Foreground="#95FFCC" FontSize="12"/>
     <Button Name="Theme" Style="{StaticResource caption}" Width="68" AutomationProperties.Name="切换主题"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE790;" Margin="0,3,3,0"/><TextBlock Name="ThemeText" FontFamily="Microsoft YaHei UI" Text="主题" FontSize="12"/></StackPanel></Button>
     <Button Name="Motion" Style="{StaticResource caption}" Content="&#xE769;" ToolTip="暂停数字雨和光效，监测继续"/>
     <Button Name="Pin" Style="{StaticResource caption}" Content="&#xE718;" ToolTip="置顶"/>

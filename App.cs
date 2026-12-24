@@ -19,8 +19,8 @@ using System.Diagnostics;
 using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("Codex Pulse")]
-[assembly:AssemblyDescription("Codex 网络监视器")]
-[assembly:AssemblyVersion("1.7.0.0")]
+[assembly:AssemblyDescription("Codex 网络监视器、天气、持仓与市场行情")]
+[assembly:AssemblyVersion("1.10.0.0")]
 namespace Pulse {
 internal static class Program {
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -78,6 +78,12 @@ public partial class PanelWindow:Window {
     Hit lastHandshake;
     SignalVisual wave,small;
     bool matrix=true;
+    bool weatherOpen;
+    bool stocksOpen;
+    bool marketsOpen;
+    MarketsPage markets;
+    PortfolioPage stocks;
+    WeatherPage weather;
     string themeFile;
     Spark plot;
     LevelMeter qualityMeter,stabilityMeter;
@@ -101,11 +107,20 @@ public partial class PanelWindow:Window {
             tray=new Forms.NotifyIcon{Icon=appIcon,Text="Codex Pulse",Visible=true};
             tray.MouseClick+=(a,b)=>{if(b.Button==Forms.MouseButtons.Left)Reveal();};
             var cm=new Forms.ContextMenu();
-            cm.MenuItems.Add("打开监视器",(a,b)=>Reveal());
-            cm.MenuItems.Add("深度检测",(a,b)=>{Reveal();Start(1);});
+            cm.MenuItems.Add("打开监视器",(a,b)=>{Reveal();SetWeather(false);});
+            cm.MenuItems.Add("天气与踢球",(a,b)=>{Reveal();SetWeather(true);});
+            cm.MenuItems.Add("我的持仓",(a,b)=>{Reveal();SetStocks(true);});
+            cm.MenuItems.Add("市场行情",(a,b)=>{Reveal();SetMarkets(true);});
+            cm.MenuItems.Add("深度检测",(a,b)=>{Reveal();SetWeather(false);Start(1);});
             cm.MenuItems.Add("退出",(a,b)=>Close());tray.ContextMenu=cm;
             ShowTab(0);Rate();Loop();
+            if(Environment.GetCommandLineArgs().Contains("--weather"))SetWeather(true);
+            if(Environment.GetCommandLineArgs().Contains("--portfolio"))SetStocks(true);
+            if(Environment.GetCommandLineArgs().Contains("--markets"))SetMarkets(true);
         };
+        PreviewKeyDown+=(s,e)=>{if(e.Key==Key.F8&&!e.IsRepeat){SetStocks(!stocksOpen);e.Handled=true;}};
+        PreviewKeyDown+=(s,e)=>{if(e.Key==Key.F9&&!e.IsRepeat){SetMarkets(!marketsOpen);e.Handled=true;}};
+        SizeChanged+=(s,e)=>ShowElement("Clock",!mini&&ActualWidth>=735);
         StateChanged+=(s,e)=>{
             if(WindowState==WindowState.Minimized)Hide();
             Btn("Zoom").Content=WindowState==WindowState.Maximized?"\uE923":"\uE922";
@@ -127,9 +142,61 @@ public partial class PanelWindow:Window {
             if(previous!=null)previous.Dispose();
         }
     }
+    void SetWeather(bool show){
+        if(mini)ToggleMini();
+        marketsOpen=stocksOpen=false;
+        weatherOpen=show;
+        if(show&&weather==null)weather=new WeatherPage();
+        SyncCaption();Rate();if(machine!=null)Refresh();
+    }
+    void SetStocks(bool show){
+        if(mini)ToggleMini();
+        marketsOpen=weatherOpen=false;stocksOpen=show;
+        if(show&&stocks==null)stocks=new PortfolioPage();
+        SyncCaption();Rate();if(machine!=null)Refresh();
+    }
+    void SetMarkets(bool show){
+        if(mini)ToggleMini();
+        weatherOpen=stocksOpen=false;marketsOpen=show;
+        if(show&&markets==null)markets=new MarketsPage();
+        SyncCaption();Rate();if(machine!=null)Refresh();
+    }
     void SyncCaption(){
-        ShowElement("MainBody",!mini);ShowElement("Mini",mini);
-        foreach(var name in new[]{"Zoom","Motion","Clock","ThemeText"})ShowElement(name,!mini);
+        ShowElement("MainBody",!mini&&!weatherOpen&&!stocksOpen&&!marketsOpen);ShowElement("Mini",mini);
+        ShowElement("WeatherSwitch",!mini);
+        ShowElement("StockSwitch",!mini);
+        ShowElement("Motion",!mini&&!weatherOpen&&!stocksOpen&&!marketsOpen);
+        ShowElement("MarketSwitch",!mini);
+        Btn("MarketSwitch").ToolTip=marketsOpen?"返回网络监控 · F9":"市场行情 · F9";
+        Btn("MarketSwitch").Content=marketsOpen?"网络  "+(grade==null?"监控":grade.Label):"市场";
+        if(markets!=null){
+            if(markets.Parent!=root){
+                if(markets.Parent is Grid)((Grid)markets.Parent).Children.Remove(markets);
+                Grid.SetRow(markets,1);root.Children.Add(markets);
+                markets.ApplyTheme();
+            }
+            markets.Visibility=marketsOpen&&!mini?Visibility.Visible:Visibility.Collapsed;
+        }
+        Btn("StockSwitch").ToolTip=stocksOpen?"返回网络监控 · F8":"我的持仓 · F8";
+        Btn("StockSwitch").Content=stocksOpen?"网络  "+(grade==null?"监控":grade.Label):"持仓";
+        if(stocks!=null){
+            if(stocks.Parent!=root){
+                if(stocks.Parent is Grid)((Grid)stocks.Parent).Children.Remove(stocks);
+                Grid.SetRow(stocks,1);root.Children.Add(stocks);
+            }
+            stocks.Visibility=stocksOpen&&!mini?Visibility.Visible:Visibility.Collapsed;
+        }
+        Btn("WeatherSwitch").ToolTip=weatherOpen?"返回网络监控":"天气预报与踢球时段";
+        Btn("WeatherSwitch").Content=weatherOpen?"网络  "+(grade==null?"监控":grade.Label):"天气  ·  踢球";
+        if(weather!=null){
+            if(weather.Parent!=root){
+                if(weather.Parent is Grid)((Grid)weather.Parent).Children.Remove(weather);
+                Grid.SetRow(weather,1);root.Children.Add(weather);
+            }
+            weather.Visibility=weatherOpen&&!mini?Visibility.Visible:Visibility.Collapsed;
+        }
+        foreach(var name in new[]{"Zoom","ThemeText"})ShowElement(name,!mini);
+        ShowElement("Clock",!mini&&ActualWidth>=735);
         Btn("Theme").Width=mini?27:68;
         foreach(var name in new[]{"Pin","Shrink","Minimize","Quit"})Btn(name).Width=mini?32:36;
         Btn("Theme").ToolTip=matrix?"切换至经典蓝黑波形":"切换至矩阵数字雨";
@@ -223,6 +290,9 @@ public partial class PanelWindow:Window {
         Click("Minimize",()=>WindowState=WindowState.Minimized);
         Click("Quit",Close);Click("Zoom",()=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized);
         Click("Theme",SwitchTheme);
+        Click("WeatherSwitch",()=>SetWeather(!weatherOpen));
+        Click("StockSwitch",()=>SetStocks(!stocksOpen));
+        Click("MarketSwitch",()=>SetMarkets(!marketsOpen));
         Click("Motion",()=>{still=!still;SyncCaption();Rate();});
         Click("Pin",()=>{Topmost=!Topmost;SyncCaption();});
         Click("Shrink",ToggleMini);Click("Follow",()=>{selected=-1;Refresh();});
@@ -250,7 +320,7 @@ public partial class PanelWindow:Window {
     void Txt(string n,string v){var x=Get<TextBlock>(n);if(x.Text!=v)x.Text=v;}
     void ShowElement(string n,bool vis){Get<FrameworkElement>(n).Visibility=vis?Visibility.Visible:Visibility.Collapsed;}
     void Rate(){
-        if(still||closed||!IsVisible||WindowState==WindowState.Minimized||!SystemParameters.ClientAreaAnimation){animation.Stop();return;}
+        if(still||closed||(weatherOpen||stocksOpen||marketsOpen)&&!mini||!IsVisible||WindowState==WindowState.Minimized||!SystemParameters.ClientAreaAnimation){animation.Stop();return;}
         animation.Interval=TimeSpan.FromMilliseconds(!IsActive?320:mini?130:76);animation.Start();
     }
     public void Reveal(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();if(needsPaint){Apply();needsPaint=false;}Refresh();}
@@ -492,6 +562,9 @@ public partial class PanelWindow:Window {
         if(!IsVisible)return;
         RefreshTrends();
         Txt("Clock",DateTime.Now.ToString("HH:mm:ss"));
+        if(weatherOpen)Btn("WeatherSwitch").Content="网络  "+grade.Label;
+        if(stocksOpen)Btn("StockSwitch").Content="网络  "+grade.Label;
+        if(marketsOpen)Btn("MarketSwitch").Content="网络  "+grade.Label;
         Txt("Heading",view.Title);
         Txt("Stability",matrix?grade.Stability:"稳定性  "+grade.Stability);
         if(!matrix)Get<TextBlock>("Stability").Foreground=ColorKit.B(grade.StableColor(false));
@@ -600,7 +673,7 @@ public partial class PanelWindow:Window {
             if(!busy&&note==""&&doctor!=null&&doctor.Success==false)
                 Get<TextBlock>("Official").Foreground=ColorKit.B("FFD08B");
         }
-        if(!animation.IsEnabled)(mini?small:wave).Paint();
+        if(!animation.IsEnabled&&(mini||(!weatherOpen&&!stocksOpen&&!marketsOpen)))(mini?small:wave).Paint();
     }
     void ShowTab(int id,bool retain=false){
         tab=id;string[] keys={"Summary","History","Stats","TrendTab"};string[] panels={"Details","Timeline","Numbers","Trends"};

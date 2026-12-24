@@ -23,6 +23,9 @@
   <Path Data="M0,12 L5,12 9,4 14,21 19,8 22,12 27,12" Stroke="#58F4D2" StrokeThickness="2.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Height="24" Width="29" Margin="0,0,9,0"/>
   <TextBlock Name="Wordmark" Text="Codex Pulse" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" Foreground="#F4F9FF"/>
   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Name="Caption">
+    <Button Name="MarketSwitch" Height="29" Padding="10,0" Margin="0,0,6,0" Background="#14302E" BorderBrush="#28564C" Foreground="#B5EADB" FontSize="12" AutomationProperties.Name="市场"/>
+    <Button Name="StockSwitch" Height="29" Padding="10,0" Margin="0,0,6,0" Background="#14302E" BorderBrush="#28564C" Foreground="#B5EADB" FontSize="12" AutomationProperties.Name="持仓"/>
+    <Button Name="WeatherSwitch" Height="29" Padding="11,0" Margin="0,0,6,0" Background="#163D36" BorderBrush="#28564C" Foreground="#95FFCC" FontSize="12"/>
     <Button Name="Theme" Style="{StaticResource caption}" Width="68" AutomationProperties.Name="切换主题"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE790;" Margin="0,3,6,0"/><TextBlock Name="ThemeText" FontFamily="Microsoft YaHei UI" Text="主题" FontSize="12"/></StackPanel></Button>
     <Button Name="Motion" Style="{StaticResource caption}" Content="&#xE769;" ToolTip="暂停波形，监测继续"/>
     <Button Name="Pin" Style="{StaticResource caption}" Content="&#xE718;" ToolTip="置顶"/>

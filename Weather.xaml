@@ -1,0 +1,90 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="#051817" TextElement.Foreground="#EDFFF9" TextElement.FontFamily="Segoe UI, Microsoft YaHei UI">
+ <Grid.Resources>
+  <Style x:Key="bar" TargetType="Button">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#BADBD3"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="8,3"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Name="skin" CornerRadius="9" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="skin" Property="Background" Value="#333FCEA6"/><Setter TargetName="skin" Property="BorderBrush" Value="#6178FAD1"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter TargetName="skin" Property="Opacity" Value=".65"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".6"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="Button" BasedOn="{StaticResource bar}"/>
+ </Grid.Resources>
+ <Grid.RowDefinitions><RowDefinition Height="1.03*" MinHeight="143"/><RowDefinition Height="72"/><RowDefinition Height="33"/><RowDefinition Height="153"/><RowDefinition Height="1.1*" MinHeight="161"/><RowDefinition Height="26"/></Grid.RowDefinitions>
+ <Grid ClipToBounds="True">
+  <Image Name="Backdrop" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+  <Image Name="FadeLayer" IsHitTestVisible="False" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+  <Border><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Offset="0" Color="#DE031614"/><GradientStop Offset=".36" Color="#A6041B1C"/><GradientStop Offset=".72" Color="#07041B1C"/></LinearGradientBrush></Border.Background></Border>
+  <Border><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Offset=".64" Color="#00051817"/><GradientStop Offset="1" Color="#F7051817"/></LinearGradientBrush></Border.Background></Border>
+  <StackPanel VerticalAlignment="Center" Margin="22,0,0,0" HorizontalAlignment="Left">
+   <StackPanel Orientation="Horizontal">
+    <Button Name="City" Padding="2,1" Foreground="White" FontSize="20" FontWeight="SemiBold"/>
+    <TextBlock Name="Date" VerticalAlignment="Center" Margin="12,2,0,0" Foreground="#CEE3DF"/>
+   </StackPanel>
+   <StackPanel Orientation="Horizontal" Height="82">
+    <TextBlock Name="Degrees" FontSize="64" FontWeight="Light" VerticalAlignment="Center" Text="—"/>
+    <ContentControl Name="Symbol" VerticalAlignment="Center" Margin="18,5,9,0"/>
+    <StackPanel VerticalAlignment="Center">
+     <Image Name="Condition" Height="29" Stretch="None" HorizontalAlignment="Left"/>
+     <TextBlock Name="HiLo" FontSize="14" Foreground="#DBFFF5" Margin="0,4,0,0"/>
+    </StackPanel>
+   </StackPanel>
+   <StackPanel Name="Readings" Orientation="Horizontal" Height="26"/>
+  </StackPanel>
+  <Button Name="Reload" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,14,18,0" Padding="10,5" Background="#C5061D1A" Foreground="#E1FFF7" ToolTip="刷新天气"/>
+  <Border Name="Gallery" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,18,9" Background="#C1051B19" CornerRadius="13">
+   <StackPanel Orientation="Horizontal" Height="26">
+    <Button Name="PhotoPrev" Content="&#xE76B;" FontFamily="Segoe MDL2 Assets" FontSize="11" ToolTip="上一张背景" Padding="7,1"/>
+    <TextBlock Name="PhotoTitle" VerticalAlignment="Center" Foreground="#D4F4E9" FontSize="12" ToolTip="无锡主题插画"/>
+    <Button Name="PhotoNext" Content="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="11" ToolTip="下一张背景" Padding="7,1"/>
+    <Button Name="PhotoPause" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="6,1,9,1"/>
+   </StackPanel>
+  </Border>
+ </Grid>
+ <Border Grid.Row="1" CornerRadius="15" Margin="17,2" Background="#0C2B27" BorderBrush="#235047" BorderThickness="1" Padding="13,0">
+  <Grid>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <StackPanel VerticalAlignment="Center" Margin="0,0,14,0"><StackPanel Orientation="Horizontal" Name="KickTitle"/><Image Name="Rating" Stretch="None" HorizontalAlignment="Left" Height="27" Margin="0,1,0,0"/></StackPanel>
+   <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="7,0,3,0">
+    <TextBlock Name="KickTime" FontSize="15" FontWeight="SemiBold" Text="正在读取预报" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Name="Reason" Margin="0,6,0,0" Foreground="#C6E3DB" FontSize="12" TextTrimming="CharacterEllipsis"/>
+   </StackPanel>
+   <Button Grid.Column="2" Name="Rule" Content="三家对照" VerticalAlignment="Center" Foreground="#93DAC6" Background="#143F36" Padding="9,6"/>
+  </Grid>
+ </Border>
+ <DockPanel Grid.Row="2" Margin="16,2">
+  <Button Name="NextHours" DockPanel.Dock="Right" ToolTip="后 12 小时" FontFamily="Segoe MDL2 Assets" Content="&#xE76C;"/>
+  <Button Name="DayLabel" DockPanel.Dock="Right" ToolTip="回到未来 12 小时" FontSize="12" Foreground="#BBDBD1"/>
+  <Button Name="PrevHours" DockPanel.Dock="Right" ToolTip="前 12 小时" FontFamily="Segoe MDL2 Assets" Content="&#xE76B;"/>
+  <StackPanel Name="HoursTitle" Orientation="Horizontal" Margin="8,0"/>
+ </DockPanel>
+ <Grid Grid.Row="3" >
+  <Grid Name="Waves" Margin="62,43,15,0" Height="21" VerticalAlignment="Top"/>
+  <StackPanel Name="HourLabels" Width="46" HorizontalAlignment="Left" Margin="16,0,0,0"/>
+  <UniformGrid Name="Hours" Columns="12" Rows="1" Margin="62,0,15,0"/>
+ </Grid>
+ <Grid Grid.Row="4" Margin="18,0" >
+  <Grid.RowDefinitions><RowDefinition Height="29"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <DockPanel>
+   <TextBlock DockPanel.Dock="Right" Foreground="#9DC8BB" Text="踢球时段" Width="118" TextAlignment="Center" VerticalAlignment="Center" FontSize="12"/>
+   <TextBlock DockPanel.Dock="Right" Foreground="#9DC8BB" Text="降水概率" Width="86" TextAlignment="Center" VerticalAlignment="Center" FontSize="12"/>
+   <StackPanel Name="DaysTitle" Orientation="Horizontal" Margin="8,0"/>
+  </DockPanel>
+  <UniformGrid Name="Days" Grid.Row="1" Rows="5" Columns="1"/>
+ </Grid>
+ <DockPanel Grid.Row="5" Margin="18,0,12,0">
+  <Button Name="SourceLink" DockPanel.Dock="Right" FontSize="11" Content="Open-Meteo  ↗" Padding="5,1"/>
+  <TextBlock Name="Status" FontSize="12" VerticalAlignment="Center" Foreground="#9CC0B8" TextTrimming="CharacterEllipsis"/>
+ </DockPanel>
+ <Grid Grid.RowSpan="6" Name="Overlay" Visibility="Collapsed" Background="#AF011312">
+  <Border Width="435" VerticalAlignment="Center" Background="#0B2824" CornerRadius="17" BorderBrush="#326C58" BorderThickness="1" Padding="19">
+   <StackPanel>
+    <DockPanel><Button Name="Dismiss" Content="关闭" DockPanel.Dock="Right"/><TextBlock Name="PopupTitle" VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold"/></DockPanel>
+    <DockPanel Name="FindBar" Margin="0,13,0,6">
+     <Button Name="Search" Content="搜索" DockPanel.Dock="Right" Background="#15503E" Padding="17,4"/>
+     <TextBox Name="Query" MaxLength="50" Padding="8,5" Background="#051917" Foreground="White" BorderBrush="#447B6B" CaretBrush="White" Margin="0,0,8,0"/>
+    </DockPanel>
+    <TextBlock Name="Info" Foreground="#D5F7EF" Margin="0,8" TextWrapping="Wrap" LineHeight="23"/>
+    <StackPanel Name="Results"/>
+   </StackPanel>
+  </Border>
+ </Grid>
+</Grid>
