@@ -1,0 +1,52 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ TextElement.FontFamily="Segoe UI, Microsoft YaHei UI" TextElement.Foreground="#EDFFF9" TextElement.FontSize="13">
+ <Border Background="#0D211F" BorderBrush="#406158" BorderThickness="1" CornerRadius="14" Padding="16" Width="290" Margin="6">
+  <Border.Effect><DropShadowEffect Color="Black" ShadowDepth="2" BlurRadius="10" Opacity=".35"/></Border.Effect>
+  <StackPanel>
+   <Grid>
+    <TextBlock Name="Title" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    <TextBlock Name="Value" FontSize="15" Foreground="#75F6A2" HorizontalAlignment="Right" FontWeight="SemiBold"/>
+   </Grid>
+   <StackPanel Name="Appearance">
+    <Slider Name="OpacitySlider" Minimum="60" Maximum="100" TickFrequency="1" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True"
+      IsMoveToPointEnabled="True" Height="32" Margin="2,10,2,0" AutomationProperties.Name="背景不透明度">
+     <Slider.Template>
+      <ControlTemplate TargetType="Slider">
+       <Grid Background="Transparent">
+        <Track Name="PART_Track">
+         <Track.Resources>
+          <Style TargetType="RepeatButton"><Setter Property="Template"><Setter.Value>
+           <ControlTemplate TargetType="RepeatButton"><Grid Background="Transparent"><Border Height="5" CornerRadius="2" Background="{TemplateBinding Background}"/></Grid></ControlTemplate>
+          </Setter.Value></Setter></Style>
+         </Track.Resources>
+         <Track.DecreaseRepeatButton><RepeatButton Background="#75F6A2" Command="Slider.DecreaseLarge"/></Track.DecreaseRepeatButton>
+         <Track.IncreaseRepeatButton><RepeatButton Background="#406158" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
+         <Track.Thumb><Thumb Width="18" Height="18" Cursor="Hand"><Thumb.Template><ControlTemplate TargetType="Thumb">
+          <Ellipse Fill="#EDFFF9" Stroke="#75F6A2" StrokeThickness="3"/>
+         </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+        </Track>
+       </Grid>
+      </ControlTemplate>
+     </Slider.Template>
+    </Slider>
+    <Grid TextElement.Foreground="#A1C3BA" TextElement.FontSize="12">
+     <TextBlock Text="60%  通透"/><TextBlock Text="100%  实色" HorizontalAlignment="Right"/>
+    </Grid>
+    <TextBlock Name="Mode" Margin="0,14,0,9" TextWrapping="Wrap" Foreground="#A1C3BA"/>
+    <Button Name="Reset" Content="恢复默认 80%" Height="32" Background="#14302E" Foreground="#95FFCC" BorderBrush="#28564C"/>
+   </StackPanel>
+   <StackPanel Name="Pages">
+    <StackPanel Name="Choices" Margin="0,11,0,6"/>
+    <UniformGrid Rows="1" Columns="2" Margin="0,4,0,10">
+     <Button Name="FitAll" Height="30" Padding="4,0" Margin="0,0,4,0" Content="全部放入一屏" ToolTip="自动缩放，所有页面同时可见"/>
+     <Button Name="Readable" Height="30" Padding="4,0" Margin="4,0,0,0" Content="原比例滚动" ToolTip="优先保证可读大小，空间不足时上下滚动"/>
+    </UniformGrid>
+    <Grid Margin="0,5,0,0">
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <Button Name="Single" Content="仅网络" Height="34" Background="#14302E" Foreground="#95FFCC"/>
+     <Button Name="Apply" Grid.Column="2" Content="应用" Height="34" Background="#75F6A2" Foreground="#031708" FontWeight="SemiBold"/>
+    </Grid>
+   </StackPanel>
+  </StackPanel>
+ </Border>
+</Grid>

@@ -78,6 +78,7 @@ internal sealed class PortfolioPage:Grid {
         double offset=ui==null?0:Get<ScrollViewer>("ListScroll").VerticalOffset;
         Children.Clear();ui=GoldSkin.Load("Portfolio.xaml");
         GoldSkin.Trim(ui,"SummaryPanel","Update");
+        ui.Background=Brushes.Transparent;Glass.Soften(ui,"SummaryPanel",.55);Glass.Soften(ui,"PortfolioFoot",.45);
         Children.Add(ui);
         Click("Update",()=>Poll(true));Click("PickFile",Choose);Click("Open",()=>{if(hidden)Mask();else Choose();});
         Click("Privacy",Mask);Click("Dismiss",CloseInfo);
@@ -261,7 +262,7 @@ internal sealed class PortfolioPage:Grid {
                 Grid.SetColumn(content,k);grid.Children.Add(content);
             }
             var row=new Button{Content=grid,Height=41,Padding=new Thickness(0),HorizontalContentAlignment=HorizontalAlignment.Stretch,
-                Background=ColorKit.B(index++%2==0?"0C241F":"071714"),ToolTip=p.Name+"   今日涨跌 "+Change(r.Move)+"  "+Percent(r.MoveRate)+"    今日盈亏 "+Signed(r.DayProfit)};
+                Background=index++%2==0?Glass.Wash(14):Brushes.Transparent,ToolTip=p.Name+"   今日涨跌 "+Change(r.Move)+"  "+Percent(r.MoveRate)+"    今日盈亏 "+Signed(r.DayProfit)};
             row.Click+=(s,e)=>ShowRow(r,total);
             list.Children.Add(row);
         }

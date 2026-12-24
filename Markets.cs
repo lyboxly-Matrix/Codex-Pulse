@@ -40,7 +40,7 @@ internal sealed class MarketsPage:Grid {
         Get<TextBlock>("MarketStatus").Text=status;
     }
     public void ApplyTheme(){
-        ui.Background=ColorKit.B(ColorKit.Matrix?"071714":"0D1927");
+        ui.Background=Brushes.Transparent;
         Display();
     }
     void Display(){

@@ -1,0 +1,110 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Shell;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+namespace Pulse {
+// Keep the application surfaces translucent, never the text or the HWND.
+internal static class Glass {
+    public static SolidColorBrush Base {get{return ColorKit.B("061212");}}
+    public static SolidColorBrush Text {get{return ColorKit.B("EDFFF9");}}
+    public static SolidColorBrush Muted {get{return ColorKit.B("A1C3BA");}}
+    public static SolidColorBrush Accent {get{return ColorKit.B("75F6A2");}}
+    public static SolidColorBrush Wash(byte alpha){
+        var c=Accent.Color;c.A=alpha;
+        var b=new SolidColorBrush(c);b.Freeze();return b;
+    }
+    public static void Soften(Grid owner,string key,double opacity){
+        var panel=(Border)owner.FindName(key);
+        var b=panel.Background.Clone();b.Opacity=opacity;panel.Background=b;
+    }
+    // Windows 10's compositor uses the legacy blur-behind accent.
+    [StructLayout(LayoutKind.Sequential)]
+    struct Policy { public int State,Flags,Color,Animation; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Attribute { public int Type;public IntPtr Data;public int Size; }
+    [DllImport("user32.dll")]
+    static extern bool SetWindowCompositionAttribute(IntPtr hwnd,ref Attribute attribute);
+    public static bool LegacyBlur(IntPtr hwnd,bool enabled){
+        var policy=new Policy{State=enabled?3:0};
+        var a=new Attribute{Type=19,Size=Marshal.SizeOf(policy)};
+        a.Data=Marshal.AllocHGlobal(a.Size);
+        try{
+            Marshal.StructureToPtr(policy,a.Data,false);
+            return SetWindowCompositionAttribute(hwnd,ref a);
+        }finally{Marshal.FreeHGlobal(a.Data);}
+    }
+    public static bool Allowed(){
+        if(SystemParameters.HighContrast||SystemParameters.IsRemoteSession)return false;
+        try{
+            return Convert.ToInt32(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1)??1)!=0;
+        }catch{return false;}
+    }
+}
+
+public partial class PanelWindow {
+    int opacityPercent=80;
+    bool glassActive,legacy;
+    string opacityFile;
+    void InitGlass(){
+        opacityFile=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(prefs),"opacity.txt");
+        int n;
+        try{if(File.Exists(opacityFile)&&int.TryParse(File.ReadAllText(opacityFile),out n)&&n>=60&&n<=100)opacityPercent=n;}catch{}
+        Background=Brushes.Transparent;
+        SourceInitialized+=(s,e)=>{
+            var source=(HwndSource)PresentationSource.FromVisual(this);
+            source.AddHook(WatchGlass);ApplyGlass();
+        };
+    }
+    IntPtr WatchGlass(IntPtr h,int message,IntPtr w,IntPtr l,ref bool handled){
+        if(message==0x031E||message==0x001A||message==0x0320)
+            Dispatcher.BeginInvoke(new Action(()=>{if(!closed)ApplyGlass();}));
+        return IntPtr.Zero;
+    }
+    void ApplyGlass(){
+        var h=new WindowInteropHelper(this).Handle;
+        if(h==IntPtr.Zero)return;
+        var source=HwndSource.FromHwnd(h);
+        if(source==null||source.CompositionTarget==null)return;
+        bool enable=opacityPercent<100&&Glass.Allowed();
+        glassActive=false;
+        try{
+            int dark=1,backdrop=enable?3:1;
+            DwmSetWindowAttribute(h,20,ref dark,4);
+            // DWMWA_SYSTEMBACKDROP_TYPE: desktop acrylic on Windows 11 22H2+.
+            int result=DwmSetWindowAttribute(h,38,ref backdrop,4);
+            if(result==0)glassActive=enable;
+            else if(enable||legacy){
+                legacy=Glass.LegacyBlur(h,enable)&&enable;glassActive=legacy;
+            }
+        }catch(EntryPointNotFoundException){}catch(DllNotFoundException){}
+        WindowChrome.GetWindowChrome(this).GlassFrameThickness=new Thickness(glassActive?-1:0);
+        source.CompositionTarget.BackgroundColor=glassActive?Colors.Transparent:Glass.Base.Color;
+        Tint();
+    }
+    void Tint(){
+        var g=new LinearGradientBrush(ColorKit.B("071B1B").Color,Glass.Base.Color,61);
+        g.GradientStops.Add(new GradientStop(ColorKit.B("021312").Color,.56));
+        g.Opacity=glassActive?opacityPercent/100.0:1;
+        g.Freeze();root.Background=g;
+    }
+    void FinishFrame(){
+        Glass.Soften(root,"FrameTop",.47);
+        Glass.Soften(root,"Hero",.19);
+        Glass.Soften(root,"MetalStats",GoldSkin.Enabled?.62:.44);
+        Glass.Soften(root,"FrameFoot",.42);
+        if(matrix){
+            Glass.Soften(root,"WaveShade",.68);
+            Glass.Soften(root,"WaveFade",.46);
+        }
+        var edge=new Border{BorderBrush=Glass.Wash(86),BorderThickness=new Thickness(1),IsHitTestVisible=false};
+        Grid.SetRowSpan(edge,2);Panel.SetZIndex(edge,99);root.Children.Add(edge);
+        Tint();
+    }
+}
+}

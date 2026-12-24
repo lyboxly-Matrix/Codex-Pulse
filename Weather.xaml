@@ -10,7 +10,7 @@
  </Grid.Resources>
  <Grid.RowDefinitions><RowDefinition Height="1.03*" MinHeight="141"/><RowDefinition Height="68"/><RowDefinition Height="32"/><RowDefinition Height="166"/><RowDefinition Height="1.1*" MinHeight="155"/><RowDefinition Height="24"/></Grid.RowDefinitions>
  <Grid ClipToBounds="True">
-  <Image Name="Backdrop" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+  <Image Name="Backdrop" Opacity=".87" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
   <Image Name="FadeLayer" IsHitTestVisible="False" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
   <Border><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Offset="0" Color="#DE031614"/><GradientStop Offset=".36" Color="#A6041B1C"/><GradientStop Offset=".72" Color="#07041B1C"/></LinearGradientBrush></Border.Background></Border>
   <Border><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Offset=".64" Color="#00051817"/><GradientStop Offset="1" Color="#F7051817"/></LinearGradientBrush></Border.Background></Border>

@@ -53,7 +53,7 @@
   <TextBlock Name="EmptyText" FontSize="16" TextAlignment="Center" Margin="0,0,0,12"/>
   <Button Name="Open" Content="选择持仓来源" HorizontalAlignment="Center" Padding="14,7" Background="#174738" Foreground="#9BFED4"/>
  </StackPanel>
- <Border Grid.Row="4" BorderBrush="#26423A" BorderThickness="0,1,0,0" Padding="18,0,11,0" Background="#081C19">
+ <Border Name="PortfolioFoot" Grid.Row="4" BorderBrush="#26423A" BorderThickness="0,1,0,0" Padding="18,0,11,0" Background="#081C19">
   <DockPanel>
    <Button Name="Help" Content="口径说明" DockPanel.Dock="Right" VerticalAlignment="Center"/>
    <StackPanel VerticalAlignment="Center">

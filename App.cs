@@ -19,8 +19,8 @@ using System.Diagnostics;
 using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("Codex Pulse")]
-[assembly:AssemblyDescription("Codex 网络监视器、天气、持仓与市场行情")]
-[assembly:AssemblyVersion("1.11.2.0")]
+[assembly:AssemblyDescription("Codex 网络监视器、天气、万年历、持仓与市场行情")]
+[assembly:AssemblyVersion("1.12.0.0")]
 namespace Pulse {
 internal static class Program {
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -80,9 +80,6 @@ public partial class PanelWindow:Window {
     enum Skin { Matrix,Gold,Classic }
     Skin skin=Skin.Matrix;
     bool matrix {get{return skin!=Skin.Classic;}}
-    bool weatherOpen;
-    bool stocksOpen;
-    bool marketsOpen;
     MarketsPage markets;
     PortfolioPage stocks;
     WeatherPage weather;
@@ -107,6 +104,7 @@ public partial class PanelWindow:Window {
         }catch{skin=Skin.Matrix;}
         bool startGold=Environment.GetCommandLineArgs().Contains("--gold");
         if(startGold)skin=Skin.Gold;
+        InitGlass();InitWorkspace();
         LoadSkin();
         if(startGold)SaveTheme();
         animation.Tick+=(s,e)=>{SignalVisual tr=mini?small:wave;tr.Phase+=animation.Interval.TotalSeconds*1.18;tr.Paint();};
@@ -115,20 +113,16 @@ public partial class PanelWindow:Window {
             tray=new Forms.NotifyIcon{Icon=appIcon,Text="Codex Pulse",Visible=true};
             tray.MouseClick+=(a,b)=>{if(b.Button==Forms.MouseButtons.Left)Reveal();};
             var cm=new Forms.ContextMenu();
-            cm.MenuItems.Add("打开监视器",(a,b)=>{Reveal();SetWeather(false);});
-            cm.MenuItems.Add("天气与踢球",(a,b)=>{Reveal();SetWeather(true);});
-            cm.MenuItems.Add("我的持仓",(a,b)=>{Reveal();SetStocks(true);});
-            cm.MenuItems.Add("市场行情",(a,b)=>{Reveal();SetMarkets(true);});
-            cm.MenuItems.Add("深度检测",(a,b)=>{Reveal();SetWeather(false);Start(1);});
+            cm.MenuItems.Add("打开监视器",(a,b)=>{Reveal();ShowPages(Pages.Network);});
+            cm.MenuItems.Add("天气与踢球",(a,b)=>{Reveal();ShowPages(Pages.Weather);});
+            cm.MenuItems.Add("万年历",(a,b)=>{Reveal();ShowPages(Pages.Calendar);});
+            cm.MenuItems.Add("我的持仓",(a,b)=>{Reveal();ShowPages(Pages.Stocks);});
+            cm.MenuItems.Add("市场行情",(a,b)=>{Reveal();ShowPages(Pages.Markets);});
+            cm.MenuItems.Add("深度检测",(a,b)=>{Reveal();ShowPages(Pages.Network);Start(1);});
             cm.MenuItems.Add("退出",(a,b)=>Close());tray.ContextMenu=cm;
             ShowTab(0);Rate();Loop();
-            if(Environment.GetCommandLineArgs().Contains("--weather"))SetWeather(true);
-            if(Environment.GetCommandLineArgs().Contains("--portfolio"))SetStocks(true);
-            if(Environment.GetCommandLineArgs().Contains("--markets"))SetMarkets(true);
         };
-        PreviewKeyDown+=(s,e)=>{if(e.Key==Key.F8&&!e.IsRepeat){SetStocks(!stocksOpen);e.Handled=true;}};
-        PreviewKeyDown+=(s,e)=>{if(e.Key==Key.F9&&!e.IsRepeat){SetMarkets(!marketsOpen);e.Handled=true;}};
-        SizeChanged+=(s,e)=>ShowElement("Clock",!mini&&ActualWidth>=735);
+        SizeChanged+=(s,e)=>ShowClock();
         StateChanged+=(s,e)=>{
             if(WindowState==WindowState.Minimized)Hide();
             Btn("Zoom").Content=WindowState==WindowState.Maximized?"\uE923":"\uE922";
@@ -136,7 +130,7 @@ public partial class PanelWindow:Window {
             Rate();
         };
         IsVisibleChanged+=(s,e)=>Rate();Activated+=(s,e)=>Rate();Deactivated+=(s,e)=>Rate();
-        Closed+=(s,e)=>{closed=true;probe.Dispose();animation.Stop();if(tray!=null){tray.Visible=false;tray.Dispose();}if(appIcon!=null)appIcon.Dispose();};
+        Closed+=(s,e)=>{if(popup!=null)popup.IsOpen=false;closed=true;probe.Dispose();animation.Stop();if(tray!=null){tray.Visible=false;tray.Dispose();}if(appIcon!=null)appIcon.Dispose();};
         Closing+=(s,e)=>{if(running>=2){e.Cancel=true;exitPending=true;Txt("Official","正在完成配置检查，随后自动退出。");}};
     }
     void UpdateIcon(){
@@ -150,63 +144,8 @@ public partial class PanelWindow:Window {
             if(previous!=null)previous.Dispose();
         }
     }
-    void SetWeather(bool show){
-        if(mini)ToggleMini();
-        marketsOpen=stocksOpen=false;
-        weatherOpen=show;
-        if(show&&weather==null)weather=new WeatherPage();
-        SyncCaption();Rate();if(machine!=null)Refresh();
-    }
-    void SetStocks(bool show){
-        if(mini)ToggleMini();
-        marketsOpen=weatherOpen=false;stocksOpen=show;
-        if(show&&stocks==null)stocks=new PortfolioPage();
-        SyncCaption();Rate();if(machine!=null)Refresh();
-    }
-    void SetMarkets(bool show){
-        if(mini)ToggleMini();
-        weatherOpen=stocksOpen=false;marketsOpen=show;
-        if(show&&markets==null)markets=new MarketsPage();
-        SyncCaption();Rate();if(machine!=null)Refresh();
-    }
     void SyncCaption(){
-        ShowElement("MainBody",!mini&&!weatherOpen&&!stocksOpen&&!marketsOpen);ShowElement("Mini",mini);
-        ShowElement("WeatherSwitch",!mini);
-        ShowElement("StockSwitch",!mini);
-        ShowElement("Motion",!mini&&!weatherOpen&&!stocksOpen&&!marketsOpen);
-        ShowElement("MarketSwitch",!mini);
-        Btn("MarketSwitch").ToolTip=marketsOpen?"返回网络监控 · F9":"市场行情 · F9";
-        Btn("MarketSwitch").Content=marketsOpen?"网络  "+(grade==null?"监控":grade.Label):"市场";
-        if(markets!=null){
-            if(markets.Parent!=root){
-                if(markets.Parent is Grid)((Grid)markets.Parent).Children.Remove(markets);
-                Grid.SetRow(markets,1);root.Children.Add(markets);
-                markets.ApplyTheme();
-            }
-            markets.Visibility=marketsOpen&&!mini?Visibility.Visible:Visibility.Collapsed;
-        }
-        Btn("StockSwitch").ToolTip=stocksOpen?"返回网络监控 · F8":"我的持仓 · F8";
-        Btn("StockSwitch").Content=stocksOpen?"网络  "+(grade==null?"监控":grade.Label):"持仓";
-        if(stocks!=null){
-            if(stocks.Parent!=root){
-                if(stocks.Parent is Grid)((Grid)stocks.Parent).Children.Remove(stocks);
-                Grid.SetRow(stocks,1);root.Children.Add(stocks);
-            }
-            stocks.Visibility=stocksOpen&&!mini?Visibility.Visible:Visibility.Collapsed;
-        }
-        Btn("WeatherSwitch").ToolTip=weatherOpen?"返回网络监控":"天气预报与踢球时段";
-        Btn("WeatherSwitch").Content=weatherOpen?"网络  "+(grade==null?"监控":grade.Label):"天气  ·  踢球";
-        if(weather!=null){
-            if(weather.Parent!=root){
-                if(weather.Parent is Grid)((Grid)weather.Parent).Children.Remove(weather);
-                Grid.SetRow(weather,1);root.Children.Add(weather);
-            }
-            weather.Visibility=weatherOpen&&!mini?Visibility.Visible:Visibility.Collapsed;
-        }
-        foreach(var name in new[]{"Zoom","ThemeText"})ShowElement(name,!mini);
-        ShowElement("Clock",!mini&&ActualWidth>=735);
-        Btn("Theme").Width=mini?27:68;
-        foreach(var name in new[]{"Pin","Shrink","Minimize","Quit"})Btn(name).Width=mini?32:36;
+        CaptionPages();
         Btn("Theme").ToolTip=skin==Skin.Gold?"切换至经典蓝黑波形":matrix?"切换至黑金仪表":"切换至矩阵数字雨";
         Btn("Motion").ToolTip=still?"继续动效，监测保持运行":skin==Skin.Gold?"暂停金色波形，监测继续":matrix?"暂停数字雨和光效，监测继续":"暂停波形，监测继续";
         Get<TextBlock>("Wordmark").FontSize=mini?13:matrix?16:15;
@@ -222,7 +161,7 @@ public partial class PanelWindow:Window {
         skin=skin==Skin.Matrix?Skin.Gold:skin==Skin.Gold?Skin.Classic:Skin.Matrix;
         LoadSkin();
         wave.Phase=phase;small.Phase=tinyPhase;
-        Corners();grade=null;
+        Corners();ApplyGlass();grade=null;
         Apply();ShowTab(tab,true);UpdateIcon();Rate();
         SaveTheme();
     }
@@ -231,17 +170,20 @@ public partial class PanelWindow:Window {
         catch{Btn("Theme").ToolTip="主题已切换，当前无法保存偏好。";}
     }
     void LoadSkin(){
-        bool changeMaterial=GoldSkin.Enabled!=(skin==Skin.Gold);
+        bool changeMaterial=root!=null;
+        if(popup!=null)popup.IsOpen=false;
         GoldSkin.Enabled=skin==Skin.Gold;
         ColorKit.Matrix=matrix;
         wave=matrix?(SignalVisual)new Trace():new ClassicTrace();
         small=matrix?(SignalVisual)new Trace{Compact=true}:new ClassicTrace{Compact=true};
         plot=new Spark();
-        Background=ColorKit.B(matrix?"060F0E":"0C131E");
+
         root=GoldSkin.Load(matrix?"Panel.xaml":"Classic.xaml");
         if(GoldSkin.Enabled)GoldSkin.Finish(root);
+        FinishFrame();
         Content=root;WindowChrome.SetIsHitTestVisibleInChrome(Get<StackPanel>("Caption"),true);
         if(changeMaterial){
+            if(calendar!=null)calendar=new CalendarPage(calendar.Selected);
             if(weather!=null)weather.Restyle();
             if(stocks!=null)stocks.Restyle();
             if(markets!=null)markets.Restyle();
@@ -309,9 +251,12 @@ public partial class PanelWindow:Window {
         Click("Minimize",()=>WindowState=WindowState.Minimized);
         Click("Quit",Close);Click("Zoom",()=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized);
         Click("Theme",SwitchTheme);
-        Click("WeatherSwitch",()=>SetWeather(!weatherOpen));
-        Click("StockSwitch",()=>SetStocks(!stocksOpen));
-        Click("MarketSwitch",()=>SetMarkets(!marketsOpen));
+        Click("WeatherSwitch",()=>FocusPage(Pages.Weather));
+        Click("StockSwitch",()=>FocusPage(Pages.Stocks));
+        Click("MarketSwitch",()=>FocusPage(Pages.Markets));
+        Click("CalendarSwitch",()=>FocusPage(Pages.Calendar));
+        Click("LayoutSwitch",()=>OpenOptions(true));
+        Click("GlassSwitch",()=>OpenOptions(false));
         Click("Motion",()=>{still=!still;SyncCaption();Rate();});
         Click("Pin",()=>{Topmost=!Topmost;SyncCaption();});
         Click("Shrink",ToggleMini);Click("Follow",()=>{selected=-1;Refresh();});
@@ -330,7 +275,7 @@ public partial class PanelWindow:Window {
         Get<StackPanel>("Events").SizeChanged+=(s,e)=>{if(tab==1)Replay(false);};
         Get<StackPanel>("Recent").SizeChanged+=(s,e)=>{if(tab==0)RenderRecent();};
         Get<StackPanel>("Table").SizeChanged+=(s,e)=>{if(tab==2)Statistics();};
-        SyncCaption();
+        ArrangePages();SyncCaption();
         root.Margin=WindowState==WindowState.Maximized?new Thickness(SystemParameters.ResizeFrameVerticalBorderWidth+4):new Thickness();
     }
     T Get<T>(string name) where T:FrameworkElement{return (T)root.FindName(name);}
@@ -339,7 +284,7 @@ public partial class PanelWindow:Window {
     void Txt(string n,string v){var x=Get<TextBlock>(n);if(x.Text!=v)x.Text=v;}
     void ShowElement(string n,bool vis){Get<FrameworkElement>(n).Visibility=vis?Visibility.Visible:Visibility.Collapsed;}
     void Rate(){
-        if(still||closed||(weatherOpen||stocksOpen||marketsOpen)&&!mini||!IsVisible||WindowState==WindowState.Minimized||!SystemParameters.ClientAreaAnimation){animation.Stop();return;}
+        if(still||closed||!Has(Pages.Network)&&!mini||!IsVisible||WindowState==WindowState.Minimized||!SystemParameters.ClientAreaAnimation){animation.Stop();return;}
         animation.Interval=TimeSpan.FromMilliseconds(!IsActive?320:mini?130:76);animation.Start();
     }
     public void Reveal(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();if(needsPaint){Apply();needsPaint=false;}Refresh();}
@@ -347,7 +292,7 @@ public partial class PanelWindow:Window {
         if(WindowState!=WindowState.Normal)WindowState=WindowState.Normal;
         mini=!mini;
         if(mini){
-            ShowElement("MainBody",false);
+            if(board!=null)board.Visibility=Visibility.Collapsed;
             normal=new Rect(Left,Top,Width,Height);MinWidth=309;MinHeight=105;Width=326;Height=108;MaxWidth=460;MaxHeight=122;
         }else{
             MaxWidth=Double.PositiveInfinity;MaxHeight=Double.PositiveInfinity;MinWidth=666;MinHeight=632;
@@ -581,9 +526,6 @@ public partial class PanelWindow:Window {
         if(!IsVisible)return;
         RefreshTrends();
         Txt("Clock",DateTime.Now.ToString("HH:mm:ss"));
-        if(weatherOpen)Btn("WeatherSwitch").Content="网络  "+grade.Label;
-        if(stocksOpen)Btn("StockSwitch").Content="网络  "+grade.Label;
-        if(marketsOpen)Btn("MarketSwitch").Content="网络  "+grade.Label;
         Txt("Heading",view.Title);
         Txt("Stability",matrix?grade.Stability:"稳定性  "+grade.Stability);
         if(!matrix)Get<TextBlock>("Stability").Foreground=ColorKit.B(grade.StableColor(false));
@@ -692,7 +634,7 @@ public partial class PanelWindow:Window {
             if(!busy&&note==""&&doctor!=null&&doctor.Success==false)
                 Get<TextBlock>("Official").Foreground=ColorKit.B("FFD08B");
         }
-        if(!animation.IsEnabled&&(mini||(!weatherOpen&&!stocksOpen&&!marketsOpen)))(mini?small:wave).Paint();
+        if(!animation.IsEnabled&&(mini||Has(Pages.Network)))(mini?small:wave).Paint();
     }
     void ShowTab(int id,bool retain=false){
         tab=id;string[] keys={"Summary","History","Stats","TrendTab"};string[] panels={"Details","Timeline","Numbers","Trends"};

@@ -9,7 +9,7 @@ namespace Pulse {
 internal static class ColorKit {
     static Dictionary<string,SolidColorBrush> cache=new Dictionary<string,SolidColorBrush>();
     public static SolidColorBrush B(string s){
-        if(GoldSkin.Enabled)s=GoldSkin.Map(s);
+        s=GoldSkin.Map(s);
         SolidColorBrush b;
         if(!cache.TryGetValue(s,out b)){b=new SolidColorBrush((Color)ColorConverter.ConvertFromString("#"+s));b.Freeze();cache[s]=b;}return b;
     }
@@ -161,7 +161,7 @@ internal sealed class Trace:SignalVisual {
             g.GradientStops.Add(new GradientStop(ColorKit.B("31FDB3").Color,.71));
             g.GradientStops.Add(new GradientStop(ColorKit.B("3FE6E3").Color,1));
             if(k==0||k==8||k==16){
-                var wash=g.Clone();wash.Opacity=k==8?.14:.072;
+                var wash=g.Clone();wash.Opacity=k==8?(GoldSkin.Enabled?.24:.17):.08;
                 veils[k/8]=new Pen(wash,k==8?8:5);veils[k/8].Freeze();
             }
             g.Opacity=k==8?.98:(k%3==0?.48:.23);
@@ -270,6 +270,7 @@ internal sealed class Trace:SignalVisual {
                         o.BeginFigure(new Point(0,h*.5),false,false);
                         o.BezierTo(new Point(w*.36,h*.5+d*2),new Point(w*.63,h*.5-d*2),new Point(w,h*.5),true,false);
                     }
+                    if(j==0)c.DrawGeometry(null,veils[1],g);
                     c.DrawGeometry(null,silk[8+2*j],g);
                 }
                 return;

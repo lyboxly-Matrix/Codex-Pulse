@@ -18,12 +18,12 @@ try{
   $params+=@('/target:winexe','/win32icon:Pulse.ico','/resource:Panel.xaml,Panel.xaml','/resource:Classic.xaml,Classic.xaml','/resource:Classic.ico,Classic.ico','/resource:Pulse.ico,Pulse.ico','Classic.cs','/r:System.Xaml.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',"/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\PresentationFramework.dll",'App.cs','Art.cs','TrendPanel.cs')
  }
  if(!$Check){
-   $params+=@('GoldSkin.cs','Markets.cs','MarketData.cs','/resource:Markets.xaml,Markets.xaml')
+   $params+=@('Workspace.cs','Glass.cs','CalendarPage.cs','/resource:Flyout.xaml,Flyout.xaml','GoldSkin.cs','Markets.cs','MarketData.cs','/resource:Markets.xaml,Markets.xaml')
    $params+=@('Portfolio.cs','Positions.cs','/resource:Portfolio.xaml,Portfolio.xaml','/r:System.Security.dll','/r:Microsoft.VisualBasic.dll')
    $params+=@('Weather.cs','Football.cs')
    foreach($res in 'Weather.xaml','WeatherIcons.txt','Tabler-LICENSE.txt','Taihu.jpg','Skyline.jpg','Bridge.jpg','Buns.jpg','Canal.jpg','Theatre.jpg'){$params+="/resource:$res,$res"}
  }
- $params+=@('Journal.cs','Trends.cs','Network.cs','Model.cs','Optimize.cs','WeatherData.cs','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll')
+ $params+=@('Almanac.cs','/resource:CalendarData.txt,CalendarData.txt','Journal.cs','Trends.cs','Network.cs','Model.cs','Optimize.cs','WeatherData.cs','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll')
  & $csc @params
  if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $stage)){throw 'Compilation failed'}
  $id=[Reflection.AssemblyName]::GetAssemblyName($stage)

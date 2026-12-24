@@ -8,6 +8,31 @@ using System.IO;
 namespace Pulse {
 static class Check {
     static void Assert(bool test,string s){if(!test)throw new Exception(s);}
+    static void CheckCalendar(){
+        Assert(new Almanac(new DateTime(2026,2,16)).Label=="除夕","short New Year's Eve");
+        var festival=new Almanac(new DateTime(2026,2,17));
+        Assert(festival.Label=="春节"&&festival.YearName=="丙午马年","lunar new year");
+        Assert(new Almanac(new DateTime(2025,7,25)).MonthName=="闰六月","leap month");
+        Assert(new Almanac(new DateTime(2026,12,22)).Term=="冬至","solstice");
+        Assert(new Almanac(new DateTime(2020,10,1)).Festival=="中秋节 · 国庆节","combined festivals");
+        int terms=0,count=0,festivals=0;
+        Almanac previous=null;
+        for(var d=Almanac.Min;d<=Almanac.Max;d=d.AddDays(1)){
+            var day=new Almanac(d);count++;
+            Assert(day.Month>=1&&day.Month<=12&&day.Day>=1&&day.Day<=30,"lunar date");
+            if(previous!=null){
+                if(day.Day==1){
+                    Assert(previous.Day>=29,"short lunar month");
+                    Assert(day.Month==(day.IsLeap?previous.Month:previous.Month%12+1),"month boundary");
+                }else Assert(day.Day==previous.Day+1&&day.Month==previous.Month,"lunar day sequence");
+            }
+            if(day.Label=="春节")festivals++;
+            if(day.Term!="")terms++;
+            if(d.Month==12&&d.Day==31){Assert(terms==24&&festivals==1,"annual events "+d.Year);terms=festivals=0;}
+            previous=day;
+        }
+        Console.WriteLine("Calendar checks passed for {0} days.",count);
+    }
     static void CheckWeather(){
         var f=new Forecast{current=new NowData{time="2026-12-31T19:30"}};
         var date=f.Stamp().Date;
@@ -96,6 +121,7 @@ static class Check {
     }
     static int Main(string[] args){
         try{
+            if(args.Contains("calendar")){CheckCalendar();return 0;}
             if(args.Contains("weather")){CheckWeather();return 0;}
             if(args.Contains("trends")){CheckTrends();return 0;}
             if(args.Contains("socket")){CheckSocket();return 0;}

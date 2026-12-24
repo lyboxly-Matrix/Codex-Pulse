@@ -105,6 +105,7 @@ internal sealed class WeatherPage : Grid {
         Children.Clear();
         ui=GoldSkin.Load("Weather.xaml");Children.Add(ui);
         GoldSkin.Trim(ui,"KickPanel","Rule");
+        ui.Background=Brushes.Transparent;Glass.Soften(ui,"KickPanel",.57);
         Btn("City").IsEnabled=Btn("Reload").IsEnabled=!loading;
         Get<Grid>("Waves").Children.Add(linePlot);
         Get<StackPanel>("DaysTitle").Children.Add(Badge("calendar","未来五天",14));
@@ -152,7 +153,7 @@ internal sealed class WeatherPage : Grid {
         lastImage=name;
         if(old==null||!IsVisible||!SystemParameters.ClientAreaAnimation)return;
         layer.Source=old;
-        var fade=new DoubleAnimation(1,0,TimeSpan.FromMilliseconds(480)){FillBehavior=FillBehavior.HoldEnd};
+        var fade=new DoubleAnimation(.87,0,TimeSpan.FromMilliseconds(480)){FillBehavior=FillBehavior.HoldEnd};
         fade.Completed+=(s,e)=>{if(layer.Source==old){layer.Source=null;layer.BeginAnimation(OpacityProperty,null);}};
         layer.BeginAnimation(OpacityProperty,fade);
     }
