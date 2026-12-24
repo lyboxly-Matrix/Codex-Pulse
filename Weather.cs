@@ -18,7 +18,7 @@ using System.Threading.Tasks;
 
 namespace Pulse {
 internal sealed class WeatherPage : Grid {
-    readonly Grid ui;
+    Grid ui;
     readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMinutes(1)};
     readonly Dictionary<string,Geometry> icons=new Dictionary<string,Geometry>();
     readonly ThermalLine linePlot=new ThermalLine();
@@ -50,7 +50,7 @@ internal sealed class WeatherPage : Grid {
         return new Viewbox{Width=size,Height=size,Child=path,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
     }
     FrameworkElement Sky(int? code,bool night,double size){
-        return Icon(WeatherService.Icon(code,night),size,code<=1?"FFE18B":code>=51?"90F1EA":"D2FFF5");
+        return Icon(WeatherService.Icon(code,night),size,code<=1?"FFE18B":WeatherService.IsDrizzle(code)?"83EDE1":code>=51?"93D7FF":"D2FFF5");
     }
     // Render short Chinese headings as scalable font outlines even when desktop text smoothing is off.
     static void Heading(Image target,string value,int size,string color){
@@ -83,11 +83,29 @@ internal sealed class WeatherPage : Grid {
     static string Num(double? n,string unit){return n.HasValue?Math.Round(n.Value,MidpointRounding.AwayFromZero).ToString("0",CultureInfo.InvariantCulture)+unit:"—";}
     static void Link(string url){try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch{MessageBox.Show(url,"数据来源");}}
     public WeatherPage(){
-        using(var s=Resource("Weather.xaml"))ui=(Grid)XamlReader.Load(s);
-        Children.Add(ui);
         using(var f=new StreamReader(Resource("WeatherIcons.txt"))){
             while(!f.EndOfStream){var a=f.ReadLine().Split('|');if(a.Length!=2)continue;var g=Geometry.Parse(a[1]);g.Freeze();icons[a[0]]=g;}
         }
+        PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&Get<Grid>("Overlay").IsVisible){Dismiss();e.Handled=true;}};
+        try{
+            if(File.Exists(photoPrefs)){
+                string[] saved=File.ReadAllText(photoPrefs).Split('|');
+                photo=Math.Max(0,Array.IndexOf(pictures,saved[0]));stopped=saved.Length>1&&saved[1]=="paused";
+            }
+        }catch{}
+        carousel.Tick+=(s,e)=>{if(IsVisible&&InWuxi&&!stopped&&!Get<Grid>("Overlay").IsVisible)MovePhoto(1,false);};
+        if(data!=null){offline=true;status="本地缓存";ResetDay();}
+        Restyle();
+        timer.Tick+=(s,e)=>Tick();
+        IsVisibleChanged+=(s,e)=>{GalleryState();if(IsVisible){timer.Start();Tick();}else{timer.Stop();Dismiss();}};
+    }
+    public void Restyle(){
+        lastImage="";
+        if(ui!=null)Get<Grid>("Waves").Children.Remove(linePlot);
+        Children.Clear();
+        ui=GoldSkin.Load("Weather.xaml");Children.Add(ui);
+        GoldSkin.Trim(ui,"KickPanel","Rule");
+        Btn("City").IsEnabled=Btn("Reload").IsEnabled=!loading;
         Get<Grid>("Waves").Children.Add(linePlot);
         Get<StackPanel>("DaysTitle").Children.Add(Badge("calendar","未来五天",14));
         Get<StackPanel>("KickTitle").Children.Add(Badge("ball-football","踢球 · 90 分钟",12));
@@ -98,20 +116,10 @@ internal sealed class WeatherPage : Grid {
         Hook("DayLabel",()=>{ResetDay();Render();});
         Hook("PrevHours",()=>Shift(-12));Hook("NextHours",()=>Shift(12));
         Get<TextBox>("Query").KeyDown+=(s,e)=>{if(e.Key==Key.Enter){Search();e.Handled=true;}};
-        PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&Get<Grid>("Overlay").IsVisible){Dismiss();e.Handled=true;}};
-        try{
-            if(File.Exists(photoPrefs)){
-                string[] saved=File.ReadAllText(photoPrefs).Split('|');
-                photo=Math.Max(0,Array.IndexOf(pictures,saved[0]));stopped=saved.Length>1&&saved[1]=="paused";
-            }
-        }catch{}
         Hook("PhotoPrev",()=>MovePhoto(-1,true));Hook("PhotoNext",()=>MovePhoto(1,true));
         Hook("PhotoPause",()=>{stopped=!stopped;SavePhoto();GalleryState();});
-        carousel.Tick+=(s,e)=>{if(IsVisible&&InWuxi&&!stopped&&!Get<Grid>("Overlay").IsVisible)MovePhoto(1,false);};
-        if(data!=null){offline=true;status="本地缓存";ResetDay();}
         Header();Render();
-        timer.Tick+=(s,e)=>Tick();
-        IsVisibleChanged+=(s,e)=>{GalleryState();if(IsVisible){timer.Start();Tick();}else{timer.Stop();Dismiss();}};
+        linePlot.InvalidateVisual();
     }
     void GalleryState(){
         Get<Border>("Gallery").Visibility=InWuxi?Visibility.Visible:Visibility.Collapsed;
@@ -139,7 +147,7 @@ internal sealed class WeatherPage : Grid {
         var old=bg.Source;
         using(var s=Resource(name)){
             BitmapImage b=new BitmapImage();b.BeginInit();b.CacheOption=BitmapCacheOption.OnLoad;b.StreamSource=s;b.DecodePixelWidth=1440;b.EndInit();b.Freeze();
-            bg.Source=b;
+            bg.Source=GoldSkin.WeatherPhoto(b);
         }
         lastImage=name;
         if(old==null||!IsVisible||!SystemParameters.ClientAreaAnimation)return;
@@ -248,8 +256,8 @@ internal sealed class WeatherPage : Grid {
     void DrawHours(){
         var target=Get<UniformGrid>("Hours");target.Children.Clear();var h=data.hourly;
         var labels=Get<StackPanel>("HourLabels");labels.Children.Clear();
-        labels.Children.Add(Cell("时间",20,"A0BFB7"));labels.Children.Add(Cell("天气",23,"A0BFB7"));
-        labels.Children.Add(Cell("",21));labels.Children.Add(Cell("气温",18,"A0BFB7"));
+        labels.Children.Add(Cell("时间",20,"A0BFB7"));labels.Children.Add(Cell("",23));
+        labels.Children.Add(Cell("天气",16,"A0BFB7"));labels.Children.Add(Cell("",18));labels.Children.Add(Cell("气温",18,"A0BFB7"));
         labels.Children.Add(Cell("体感",17,"A0BFB7"));labels.Children.Add(Cell("风力",18,"A0BFB7"));
         labels.Children.Add(Cell("降水",17,"88CBE3"));labels.Children.Add(Cell("毫米",17,"88CBE3"));
         linePlot.Set(h.temperature_2m.Skip(first).Take(12).ToArray());
@@ -261,19 +269,22 @@ internal sealed class WeatherPage : Grid {
             string cond=WeatherService.Condition(h.weather_code[i]);
             bool eligible=Fresh()&&data.Stamp().Date.AddHours(i)>=data.LocalNow()&&i%24<=21;
             string wind=WeatherService.Wind(h.wind_speed_10m[i],h.wind_direction_10m[i],true);
-            string hint=DayName(i/24)+" "+time+"  "+cond+"  "+Num(h.temperature_2m[i],"°")+"   体感 "+Num(h.apparent_temperature[i],"°")+"\n"+wind+"   阵风 "+Num(h.wind_gusts_10m[i]," m/s")+"\n前一小时降水 "+prob+"  ·  "+rain+" mm";
-            if(eligible)hint+="\n点此查看 90 分钟踢球条件";
             bool active=i==chosen;
             var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
             stack.Children.Add(Cell(time,20,i%24==0||active?"85FFB8":"C9E1DA",12,true));
             var mid=new Grid{Height=23};mid.Children.Add(Sky(h.weather_code[i],h.is_day[i]==0,22));stack.Children.Add(mid);
-            stack.Children.Add(Cell("",21));stack.Children.Add(Cell(Num(h.temperature_2m[i],"°"),18,"F0FFFC",13,true));
+            int? code=h.weather_code[i];
+            string ink=WeatherService.IsDrizzle(code)?"83EDE1":code>=95?"FFD080":code>=51?"93D7FF":"B4CCC6";
+            stack.Children.Add(Cell(cond,16,ink,cond.Length>3?11:12));
+            stack.Children.Add(Cell("",18));stack.Children.Add(Cell(Num(h.temperature_2m[i],"°"),18,"F0FFFC",13,true));
             stack.Children.Add(Cell(Num(h.apparent_temperature[i],"°"),17,"B0CCC3"));
             stack.Children.Add(Cell(wind,18,h.wind_speed_10m[i]>=6?"FFD080":"D2EFE4",11));
-            stack.Children.Add(Cell(prob,17,h.precipitation_probability[i]>=60?"8BDAFF":"9CCADB",12,true));
+            bool likely=h.precipitation_probability[i]>=60;
+            stack.Children.Add(Cell(prob,17,likely?"8BDAFF":"9CCADB",12,likely||!GoldSkin.Enabled));
             stack.Children.Add(Cell(rain,17,h.precipitation[i]>0?"C5EDFF":"748F91",11));
-            var button=new Button{Content=stack,Padding=new Thickness(0),ToolTip=hint,Cursor=eligible?Cursors.Hand:Cursors.Arrow,Background=ColorKit.B(active?"2434FFAA":"00000000")};
+            var button=new Button{Content=stack,Padding=new Thickness(0),Cursor=eligible?Cursors.Hand:Cursors.Arrow,Background=ColorKit.B(active?"2434FFAA":"00000000")};
             System.Windows.Automation.AutomationProperties.SetAutomationId(button,"Hour"+k);
+            System.Windows.Automation.AutomationProperties.SetName(button,time+" "+cond);
             if(eligible)button.Click+=(s,e)=>{chosen=chosen==i?-1:i;day=i/24;Render();};
             target.Children.Add(button);
         }
@@ -358,7 +369,7 @@ internal sealed class ThermalLine:FrameworkElement {
     protected override void OnRender(DrawingContext c){
         if(series.Length==0||series.Any(v=>!v.HasValue))return;
         double width=ActualWidth/series.Length,lo=series.Min().Value,hi=series.Max().Value;
-        var points=series.Select((v,i)=>new Point((i+.5)*width,ActualHeight/2-(v.Value-(lo+hi)/2)*14/Math.Max(4,hi-lo))).ToArray();
+        var points=series.Select((v,i)=>new Point((i+.5)*width,ActualHeight/2-(v.Value-(lo+hi)/2)*Math.Max(0,ActualHeight-7)/Math.Max(4,hi-lo))).ToArray();
         var line=new StreamGeometry();
         using(var p=line.Open()){
             p.BeginFigure(points[0],false,false);

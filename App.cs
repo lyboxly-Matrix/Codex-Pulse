@@ -20,7 +20,7 @@ using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("Codex Pulse")]
 [assembly:AssemblyDescription("Codex 网络监视器、天气、持仓与市场行情")]
-[assembly:AssemblyVersion("1.10.0.0")]
+[assembly:AssemblyVersion("1.11.1.0")]
 namespace Pulse {
 internal static class Program {
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -77,7 +77,9 @@ public partial class PanelWindow:Window {
     readonly Brush[] marker=new Brush[ColorKit.Ink.Length];
     Hit lastHandshake;
     SignalVisual wave,small;
-    bool matrix=true;
+    enum Skin { Matrix,Gold,Classic }
+    Skin skin=Skin.Matrix;
+    bool matrix {get{return skin!=Skin.Classic;}}
     bool weatherOpen;
     bool stocksOpen;
     bool marketsOpen;
@@ -99,8 +101,14 @@ public partial class PanelWindow:Window {
         auto=!File.Exists(prefs);
         try{if(File.Exists(prefs))auto=File.ReadAllText(prefs)!="passive";}catch{}
         themeFile=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(prefs),"theme.txt");
-        try{matrix=!File.Exists(themeFile)||File.ReadAllText(themeFile).Trim()!="classic";}catch{matrix=true;}
+        try{
+            string saved=File.Exists(themeFile)?File.ReadAllText(themeFile).Trim():"matrix";
+            skin=saved=="gold"?Skin.Gold:saved=="classic"?Skin.Classic:Skin.Matrix;
+        }catch{skin=Skin.Matrix;}
+        bool startGold=Environment.GetCommandLineArgs().Contains("--gold");
+        if(startGold)skin=Skin.Gold;
         LoadSkin();
+        if(startGold)SaveTheme();
         animation.Tick+=(s,e)=>{SignalVisual tr=mini?small:wave;tr.Phase+=animation.Interval.TotalSeconds*1.18;tr.Paint();};
         Loaded+=(s,e)=>{
             Corners();UpdateIcon();
@@ -134,7 +142,7 @@ public partial class PanelWindow:Window {
     void UpdateIcon(){
         using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream(matrix?"Pulse.ico":"Classic.ico"))
         using(var source=new System.Drawing.Icon(s)){
-            var next=(System.Drawing.Icon)source.Clone();
+            var next=GoldSkin.Enabled?GoldSkin.AppIcon():(System.Drawing.Icon)source.Clone();
             var previous=appIcon;appIcon=next;
             if(tray!=null)tray.Icon=appIcon;
             var image=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(next.Handle,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
@@ -199,34 +207,45 @@ public partial class PanelWindow:Window {
         ShowElement("Clock",!mini&&ActualWidth>=735);
         Btn("Theme").Width=mini?27:68;
         foreach(var name in new[]{"Pin","Shrink","Minimize","Quit"})Btn(name).Width=mini?32:36;
-        Btn("Theme").ToolTip=matrix?"切换至经典蓝黑波形":"切换至矩阵数字雨";
+        Btn("Theme").ToolTip=skin==Skin.Gold?"切换至经典蓝黑波形":matrix?"切换至黑金仪表":"切换至矩阵数字雨";
+        Btn("Motion").ToolTip=still?"继续动效，监测保持运行":skin==Skin.Gold?"暂停金色波形，监测继续":matrix?"暂停数字雨和光效，监测继续":"暂停波形，监测继续";
         Get<TextBlock>("Wordmark").FontSize=mini?13:matrix?16:15;
         Btn("Shrink").Content=mini?"\uE8A9":"\uE8A7";
         Btn("Zoom").Content=WindowState==WindowState.Maximized?"\uE923":"\uE922";
         Btn("Motion").Content=still?"\uE768":"\uE769";
-        Btn("Motion").ToolTip=still?"继续动效":"暂停动效，监测继续";
         Btn("Motion").Foreground=ColorKit.B(still?(ColorKit.Matrix?"63FF8D":"5FF0CC"):(ColorKit.Matrix?"ACC5B3":"B5C5D9"));
         Btn("Pin").Foreground=ColorKit.B(Topmost?(ColorKit.Matrix?"63FF8D":"5FF0CC"):(ColorKit.Matrix?"ACC5B3":"B5C5D9"));
     }
     void SwitchTheme(){
         animation.Stop();
         double phase=wave.Phase,tinyPhase=small.Phase;
-        matrix=!matrix;
+        skin=skin==Skin.Matrix?Skin.Gold:skin==Skin.Gold?Skin.Classic:Skin.Matrix;
         LoadSkin();
         wave.Phase=phase;small.Phase=tinyPhase;
         Corners();grade=null;
         Apply();ShowTab(tab,true);UpdateIcon();Rate();
-        try{Directory.CreateDirectory(System.IO.Path.GetDirectoryName(themeFile));File.WriteAllText(themeFile,matrix?"matrix":"classic");}
+        SaveTheme();
+    }
+    void SaveTheme(){
+        try{Directory.CreateDirectory(System.IO.Path.GetDirectoryName(themeFile));File.WriteAllText(themeFile,skin.ToString().ToLowerInvariant());}
         catch{Btn("Theme").ToolTip="主题已切换，当前无法保存偏好。";}
     }
     void LoadSkin(){
+        bool changeMaterial=GoldSkin.Enabled!=(skin==Skin.Gold);
+        GoldSkin.Enabled=skin==Skin.Gold;
         ColorKit.Matrix=matrix;
         wave=matrix?(SignalVisual)new Trace():new ClassicTrace();
         small=matrix?(SignalVisual)new Trace{Compact=true}:new ClassicTrace{Compact=true};
         plot=new Spark();
         Background=ColorKit.B(matrix?"060F0E":"0C131E");
-        using(Stream s=Assembly.GetExecutingAssembly().GetManifestResourceStream(matrix?"Panel.xaml":"Classic.xaml"))root=(Grid)XamlReader.Load(s);
+        root=GoldSkin.Load(matrix?"Panel.xaml":"Classic.xaml");
+        if(GoldSkin.Enabled)GoldSkin.Finish(root);
         Content=root;WindowChrome.SetIsHitTestVisibleInChrome(Get<StackPanel>("Caption"),true);
+        if(changeMaterial){
+            if(weather!=null)weather.Restyle();
+            if(stocks!=null)stocks.Restyle();
+            if(markets!=null)markets.Restyle();
+        }
         TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
         Get<Grid>("Wave").Children.Add(wave);Get<Grid>("MiniWave").Children.Add(small);Get<Grid>("Plot").Children.Add(plot);
         if(matrix){

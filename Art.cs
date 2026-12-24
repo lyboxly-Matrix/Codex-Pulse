@@ -9,6 +9,7 @@ namespace Pulse {
 internal static class ColorKit {
     static Dictionary<string,SolidColorBrush> cache=new Dictionary<string,SolidColorBrush>();
     public static SolidColorBrush B(string s){
+        if(GoldSkin.Enabled)s=GoldSkin.Map(s);
         SolidColorBrush b;
         if(!cache.TryGetValue(s,out b)){b=new SolidColorBrush((Color)ColorConverter.ConvertFromString("#"+s));b.Freeze();cache[s]=b;}return b;
     }
@@ -54,9 +55,10 @@ internal sealed class LevelMeter:FrameworkElement {
     protected override void OnRender(DrawingContext dc){
         if(score<0)return;
         if(score>0)dc.DrawEllipse(ColorKit.Aura(accent,34),null,new Point(24,24),32,32);
-        dc.DrawEllipse(ColorKit.B("B609211D"),ColorKit.Stroke("245DDDB9",1),new Point(24,24),17,17);
+        if(GoldSkin.Enabled)GoldSkin.DrawDial(dc,new Point(24,24),18.6,score==0);
+        else dc.DrawEllipse(ColorKit.B("B609211D"),ColorKit.Stroke("245DDDB9",1),new Point(24,24),17,17);
         var dim=new Pen(ColorKit.B("28473F"),2.7){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
-        var bright=new Pen(ColorKit.B(accent),2.7){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+        var bright=new Pen(GoldSkin.Enabled&&score>=4?GoldSkin.Metal:ColorKit.B(accent),2.7){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
         for(int i=0;i<5;i++)dc.DrawGeometry(null,i<score?bright:dim,arcs[i]);
         if(score>0){
             var point=ends[score-1];
@@ -75,7 +77,7 @@ internal abstract class SignalVisual:FrameworkElement {
 }
 internal sealed class Trace:SignalVisual {
     readonly DrawingVisual visual=new DrawingVisual();
-    static readonly System.Windows.Media.Imaging.BitmapSource[] strips=MakeRain();
+    static readonly Lazy<System.Windows.Media.Imaging.BitmapSource[]> strips=new Lazy<System.Windows.Media.Imaging.BitmapSource[]>(MakeRain);
     static readonly Geometry[] symbols=Symbols();
     readonly Pen[] rims=new Pen[ColorKit.Ink.Length],icons=new Pen[ColorKit.Ink.Length],outer=new Pen[ColorKit.Ink.Length];
     readonly Brush[] glows=new Brush[ColorKit.Ink.Length],glass=new Brush[ColorKit.Ink.Length],halos=new Brush[ColorKit.Ink.Length];
@@ -86,14 +88,14 @@ internal sealed class Trace:SignalVisual {
         var p=new Pen(ColorKit.B(rgb),1.45){DashStyle=new DashStyle(new double[]{1.1,3.2},0),DashCap=PenLineCap.Round};
         p.Freeze();return p;
     }
-    static readonly Pen warningMark=ColorKit.Stroke("041512",1.8);
-    static readonly Pen pinOutline=ColorKit.Stroke("051815",1.3);
+    readonly Pen warningMark=ColorKit.Stroke("041512",1.8);
+    readonly Pen pinOutline=ColorKit.Stroke("051815",1.3);
     readonly Brush mist=ColorKit.Aura("00DABB",62),mist2=ColorKit.Aura("7CF757",44);
     readonly Brush pearl=ColorKit.B("EBFFE6");
     readonly Pen[] silk=new Pen[17];
     readonly Pen[] veils=new Pen[3];
     static readonly Geometry gleam=Geometry.Parse("M-15,-6 C-12,-18 7,-21 14,-9 C4,-14 -9,-5 -15,-6 Z");
-    static readonly Brush shine=ColorKit.Blend("4EE8FFF5","07AAFFCF",85);
+    readonly Brush shine=ColorKit.Blend("4EE8FFF5","07AAFFCF",85);
     static System.Windows.Media.Imaging.BitmapSource[] MakeRain(){
         var tiles=new System.Windows.Media.Imaging.BitmapSource[24];
         var face=new Typeface(new FontFamily("MS Gothic, Consolas"),FontStyles.Normal,FontWeights.Normal,FontStretches.Normal);
@@ -181,7 +183,7 @@ internal sealed class Trace:SignalVisual {
             if(i%7==0)opacity*=.45;
             if(drop>0&&drop-len<h){
                 c.PushOpacity(opacity);
-                c.DrawImage(strips[(i*7+1)%strips.Length],new Rect(x,drop-len,Compact?10:14,len));
+                c.DrawImage(strips.Value[(i*7+1)%strips.Value.Length],new Rect(x,drop-len,Compact?10:14,len));
                 if(strength>.6)c.DrawEllipse(glint,null,new Point(x+6,drop-6),8,8);
                 c.Pop();
             }
@@ -258,7 +260,7 @@ internal sealed class Trace:SignalVisual {
         double w=ActualWidth,h=ActualHeight;if(w<5||h<4)return;
         using(var c=visual.RenderOpen()){
             if(!Compact&&w<390)return;
-            Rain(c,w,h);
+            if(!GoldSkin.Enabled)Rain(c,w,h);
             if(Compact){
                 c.DrawEllipse(mist,null,new Point(w/2,h/2),w*.64,h*.55);
                 for(int j=-3;j<=3;j++){
@@ -273,9 +275,11 @@ internal sealed class Trace:SignalVisual {
                 return;
             }
             double y=h-41,step=(w-30)/8;
+            if(GoldSkin.Enabled)c.PushOpacity(.48);
             c.DrawEllipse(mist,null,new Point(w*.23,y-8),w*.48,75);
             c.DrawEllipse(mist2,null,new Point(w*.47,y-10),w*.29,68);
             c.DrawEllipse(mist,null,new Point(w*.85,y-4),w*.37,67);
+            if(GoldSkin.Enabled)c.Pop();
             Current(c,w,y,step);
             for(int i=0;i<8;i++){
                 double x=15+step*(i+.5);
@@ -289,8 +293,13 @@ internal sealed class Trace:SignalVisual {
                     c.DrawEllipse(halos[state],null,pos,9,9);
                     c.DrawEllipse(pearl,null,pos,1.85,1.85);
                 }
-                c.DrawEllipse(glass[state],rims[state],new Point(),active?22:20,active?22:20);
-                c.DrawGeometry(shine,null,gleam);
+                if(GoldSkin.Enabled){
+                    GoldSkin.DrawDial(c,new Point(),active?23:21,state==0);
+                    if(state>=2)c.DrawEllipse(null,icons[state],new Point(),17,17);
+                }else{
+                    c.DrawEllipse(glass[state],rims[state],new Point(),active?22:20,active?22:20);
+                    c.DrawGeometry(shine,null,gleam);
+                }
                 c.DrawGeometry(null,icons[state],symbols[i]);
                 if(state==2||state==3){
                     var center=new Point(15,-15);
@@ -307,11 +316,11 @@ internal sealed class Spark:FrameworkElement{
     public double[] Values=new double[0];
     public int CursorIndex=-1;
     public double Median;
-    static readonly Brush fill=ColorKit.Blend("7E35F0C0","0304C294",90);
-    static readonly Brush spot=ColorKit.Aura("55FFBC",170);
-    static readonly Pen edge=ColorKit.Stroke("2042FFAC",4);
-    static readonly Pen neon=new Pen(ColorKit.Blend("4BDCEE","64FFAB",0),1.6);
-    static readonly Pen medianLine=MakeLine();
+    readonly Brush fill=ColorKit.Blend("7E35F0C0","0304C294",90);
+    readonly Brush spot=ColorKit.Aura("55FFBC",170);
+    readonly Pen edge=ColorKit.Stroke("2042FFAC",4);
+    readonly Pen neon=new Pen(ColorKit.Blend("4BDCEE","64FFAB",0),1.6);
+    readonly Pen medianLine=MakeLine();
     static Pen MakeLine(){
         var p=new Pen(ColorKit.B("986CD5D0"),1){DashStyle=new DashStyle(new double[]{3,3},0)};
         p.Freeze();return p;

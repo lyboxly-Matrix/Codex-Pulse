@@ -12,8 +12,8 @@ using System.Windows.Threading;
 
 namespace Pulse {
 internal sealed class MarketsPage:Grid {
-    readonly Grid ui;
-    readonly Button[] periods;
+    Grid ui;
+    Button[] periods;
     readonly MarketRow[] rows=new MarketRow[3];
     readonly DispatcherTimer timer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMinutes(1)};
     int period;
@@ -21,17 +21,23 @@ internal sealed class MarketsPage:Grid {
     DateTime next;
     T Get<T>(string name) where T:FrameworkElement{return (T)ui.FindName(name);}
     public MarketsPage(){
-        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Markets.xaml"))ui=(Grid)XamlReader.Load(stream);
-        Children.Add(ui);
-        for(int i=0;i<3;i++)rows[i]=new MarketRow(Get<Grid>("Line"+(i+1)),i);
-        periods=new[]{"Day","Week","Month","Year"}.Select(s=>Get<Button>("Market"+s)).ToArray();
-        for(int i=0;i<4;i++){int n=i;periods[i].Click+=(s,e)=>{period=n;Display();};}
-        Get<Button>("MarketRefresh").Click+=(s,e)=>LoadQuotes(true);
+        Restyle();
         timer.Tick+=(s,e)=>LoadQuotes(false);
         IsVisibleChanged+=(s,e)=>{
             timer.Stop();
             if(IsVisible){if(DateTime.UtcNow>=next)LoadQuotes(false);timer.Start();}
         };
+    }
+    public void Restyle(){
+        string status=ui==null?"":Get<TextBlock>("MarketStatus").Text;
+        Children.Clear();ui=GoldSkin.Load("Markets.xaml");Children.Add(ui);
+        GoldSkin.Trim(ui,null,"MarketRefresh");
+        for(int i=0;i<3;i++)rows[i]=new MarketRow(Get<Grid>("Line"+(i+1)),i,rows[i]==null?new MarketFeed(i):rows[i].Feed);
+        periods=new[]{"Day","Week","Month","Year"}.Select(s=>Get<Button>("Market"+s)).ToArray();
+        for(int i=0;i<4;i++){int n=i;periods[i].Click+=(s,e)=>{period=n;Display();};}
+        Get<Button>("MarketRefresh").Click+=(s,e)=>LoadQuotes(true);
+        Get<Button>("MarketRefresh").IsEnabled=!busy;
+        Get<TextBlock>("MarketStatus").Text=status;
     }
     public void ApplyTheme(){
         ui.Background=ColorKit.B(ColorKit.Matrix?"071714":"0D1927");
@@ -40,28 +46,27 @@ internal sealed class MarketsPage:Grid {
     void Display(){
         Get<TextBlock>("SpanTitle").Text=new[]{"交易日分时","近一周","近一个月","近一年"}[period];
         for(int i=0;i<4;i++){
-            periods[i].Background=i==period?ColorKit.B(ColorKit.Matrix?"8DECC4":"92D5FF"):Brushes.Transparent;
+            periods[i].Background=i==period?(GoldSkin.Enabled?GoldSkin.Metal:ColorKit.B(ColorKit.Matrix?"8DECC4":"92D5FF")):Brushes.Transparent;
             periods[i].Foreground=ColorKit.B(i==period?"08201A":"C9DEDB");
         }
         foreach(var row in rows)row.Display(period);
     }
-    async Task Update(MarketRow row,bool force){
-        await row.Feed.Refresh(force);
-        row.Display(period);
+    async Task Update(int i,bool force){
+        await rows[i].Feed.Refresh(force);
+        rows[i].Display(period);
     }
     async void LoadQuotes(bool force){
         if(busy||!IsVisible)return;
         busy=true;
-        var status=Get<TextBlock>("MarketStatus");
-        var reload=Get<Button>("MarketRefresh");
-        reload.IsEnabled=false;status.Text="正在更新…";
+        Get<Button>("MarketRefresh").IsEnabled=false;Get<TextBlock>("MarketStatus").Text="正在更新…";
         try{
-            await Task.WhenAll(rows.Select(r=>Update(r,force)));
+            await Task.WhenAll(Enumerable.Range(0,rows.Length).Select(i=>Update(i,force)));
+            var status=Get<TextBlock>("MarketStatus");
             bool fail=rows.Any(r=>r.Feed.MinuteFailed||r.Feed.HistoryFailed);
             status.Foreground=ColorKit.B(fail?"F4BF75":"A1BFB8");
             status.Text=fail?"部分数据未更新 · 稍后自动重试":"每分钟检查  ·  "+MarketFeed.Beijing.ToString("HH:mm:ss");
-        }catch(Exception){status.Text="更新失败 · 稍后自动重试";}
-        finally{busy=false;reload.IsEnabled=true;next=DateTime.UtcNow.AddMinutes(1);}
+        }catch(Exception){Get<TextBlock>("MarketStatus").Text="更新失败 · 稍后自动重试";}
+        finally{busy=false;Get<Button>("MarketRefresh").IsEnabled=true;next=DateTime.UtcNow.AddMinutes(1);}
     }
 }
 
@@ -76,8 +81,8 @@ internal sealed class MarketRow {
         var t=new TextBlock{Text=text,Foreground=ColorKit.B(ink),FontSize=size,Margin=new Thickness(0,top,0,0),VerticalAlignment=VerticalAlignment.Center};
         parent.Children.Add(t);return t;
     }
-    public MarketRow(Grid grid,int i){
-        index=i;Feed=new MarketFeed(i);
+    public MarketRow(Grid grid,int i,MarketFeed feed){
+        index=i;Feed=feed;
         color=new[]{"F1C87E","66E3C1","8EBFFF"}[i];
         fmt=i==0?"F2":i==1?"F4":"F3";
         grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(195)});

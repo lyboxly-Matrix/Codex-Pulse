@@ -16,7 +16,7 @@ using System.Security.Cryptography;
 
 namespace Pulse {
 internal sealed class PortfolioPage:Grid {
-    readonly Grid ui;
+    Grid ui;
     readonly DispatcherTimer timer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(5)};
     StockBook book;
     readonly Dictionary<string,Ticker> quotes=new Dictionary<string,Ticker>();
@@ -65,7 +65,19 @@ internal sealed class PortfolioPage:Grid {
         }
     }
     public PortfolioPage(){
-        using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Portfolio.xaml"))ui=(Grid)XamlReader.Load(s);
+        PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&Get<Grid>("Modal").IsVisible){CloseInfo();e.Handled=true;}};
+        try{book=StockBook.Restore();}catch{warning="无法读取本机持仓，请重新选择来源";}
+        Restyle();
+        timer.Tick+=(s,e)=>Poll(false);
+        IsVisibleChanged+=(s,e)=>{
+            if(IsVisible){Render();timer.Start();Poll(false);}
+            else{timer.Stop();CloseInfo();}
+        };
+    }
+    public void Restyle(){
+        double offset=ui==null?0:Get<ScrollViewer>("ListScroll").VerticalOffset;
+        Children.Clear();ui=GoldSkin.Load("Portfolio.xaml");
+        GoldSkin.Trim(ui,"SummaryPanel","Update");
         Children.Add(ui);
         Click("Update",()=>Poll(true));Click("PickFile",Choose);Click("Open",()=>{if(hidden)Mask();else Choose();});
         Click("Privacy",Mask);Click("Dismiss",CloseInfo);
@@ -76,17 +88,11 @@ internal sealed class PortfolioPage:Grid {
             "沪深报价来自腾讯行情，查询只发送证券代码。按北京时间在交易时段每 15 秒尝试更新，其他时间降频。报价可能延迟，不能用作下单依据。\n\n"+
             "券商口径以导出浮盈亏加上之后的市值变动估算。本轮口径以市值加本轮买卖、税费、红利等净现金流计算，收益率分母为累计买入支出。实际交割以券商为准。\n\n"+
             "持有天数按本轮首次买入至今天的自然日差计算。缺少历史时显示横线。点击列名排序，点持仓行看明细。F8 返回监控。"));
-        PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&Get<Grid>("Modal").IsVisible){CloseInfo();e.Handled=true;}};
-        try{book=StockBook.Restore();}catch{warning="无法读取本机持仓，请重新选择来源";}
         Columns();
         Get<ScrollViewer>("ListScroll").SizeChanged+=(s,e)=>{
             if(e.HeightChanged)ResizeRows();
         };
-        timer.Tick+=(s,e)=>Poll(false);
-        IsVisibleChanged+=(s,e)=>{
-            if(IsVisible){Render();timer.Start();Poll(false);}
-            else{timer.Stop();CloseInfo();}
-        };
+        if(offset>0)Get<ScrollViewer>("ListScroll").ScrollToVerticalOffset(offset);
         Get<ScrollViewer>("ListScroll").ScrollChanged+=(s,e)=>{
             var v=(ScrollViewer)s;
             Get<Grid>("Columns").Margin=new Thickness(16,1,16+Math.Max(0,v.ActualWidth-v.ViewportWidth),0);

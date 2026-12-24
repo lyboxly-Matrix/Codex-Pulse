@@ -4,7 +4,11 @@ Windows 上的轻量级 Codex 网络监视器。查看连接卡在哪一层，�
 
 **[下载 Windows x64 单文件程序](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest/download/Codex-Pulse.exe)** · [版本与校验文件](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest) · [使用与构建说明](使用与构建.md)
 
-## 1.10.0 新增页面
+## 主题与页面
+
+点击标题栏调色板即可在矩阵绿、黑金、经典蓝之间切换。黑金主题使用拉丝底板和金属刻度表盘，保留风险提示色和行情涨跌色。1.11.1 将黑金天气页统一为暖灰金色，逐小时预报直接标注毛毛雨等天气类型。
+
+![Codex Pulse 黑金主题和链路诊断，使用模拟数据](docs/black-gold.png)
 
 通过标题栏切换页面，网络监测和重连统计继续运行。
 
@@ -16,7 +20,7 @@ Windows 上的轻量级 Codex 网络监视器。查看连接卡在哪一层，�
 
 ![Codex Pulse 矩阵主题和重连趋势，使用模拟数据](docs/preview.png)
 
-*上图为程序实机界面，连接事件和统计数据均为模拟示例。项目由社区独立开发，与 OpenAI 无隶属关系。*
+*以上界面截图使用模拟连接事件和统计数据。项目由社区独立开发，与 OpenAI 无隶属关系。*
 
 ## 开始使用
 

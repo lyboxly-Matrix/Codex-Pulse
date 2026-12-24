@@ -16,9 +16,16 @@
   <Style TargetType="Button">
     <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#ADCDC4"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="10,5"/><Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-      <Border x:Name="bg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="19" Padding="{TemplateBinding Padding}">
-      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></Border>
+      <Grid>
+       <Border x:Name="bg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="19"/>
+       <Border Padding="{TemplateBinding Padding}" BorderThickness="{TemplateBinding BorderThickness}">
+        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+       </Border>
+      </Grid>
       <ControlTemplate.Triggers>
+        <Trigger Property="Tag" Value="Metal">
+         <Setter TargetName="bg" Property="Effect"><Setter.Value><DropShadowEffect Color="Black" ShadowDepth="2" BlurRadius="4" Opacity=".72" Direction="270"/></Setter.Value></Setter>
+        </Trigger>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="BorderBrush" Value="#39A860"/><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
         <Trigger Property="IsPressed" Value="True"><Setter TargetName="bg" Property="Opacity" Value="0.65"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bg" Property="Opacity" Value="0.58"/></Trigger>
@@ -58,7 +65,7 @@
   <Style x:Key="num" TargetType="TextBlock"><Setter Property="Foreground" Value="#EAFFF6"/><Setter Property="FontSize" Value="25"/><Setter Property="FontFamily" Value="Bahnschrift, Microsoft YaHei UI"/><Setter Property="Margin" Value="0,3,0,1"/></Style>
 </Grid.Resources>
 <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-<Border Background="#061415" BorderBrush="#183633" BorderThickness="0,0,0,1">
+<Border Name="FrameTop" Background="#061415" BorderBrush="#183633" BorderThickness="0,0,0,1">
 <DockPanel Margin="16,0,6,0">
   <Grid Height="28" Width="29" Margin="0,0,9,0">
    <Ellipse Width="25" Height="25" StrokeThickness="1.45"><Ellipse.Stroke><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#A6FF79" Offset="0"/><GradientStop Color="#18DC95" Offset=".56"/><GradientStop Color="#0C633D" Offset="1"/></LinearGradientBrush></Ellipse.Stroke></Ellipse>
@@ -164,7 +171,7 @@
   </Grid>
  </Grid>
 </Grid>
-<Border Grid.Row="2" Margin="15,0,15,2" CornerRadius="18" BorderThickness="1">
+<Border Name="MetalStats" Grid.Row="2" Margin="15,0,15,2" CornerRadius="18" BorderThickness="1">
  <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#326256" Offset="0"/><GradientStop Color="#1D3B36" Offset=".5"/><GradientStop Color="#284D47" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
  <Border.Background><LinearGradientBrush StartPoint=".04,0" EndPoint=".85,1"><GradientStop Color="#112F29" Offset="0"/><GradientStop Color="#0D211F" Offset=".31"/><GradientStop Color="#0B1F1E" Offset=".62"/><GradientStop Color="#0A2222" Offset="1"/></LinearGradientBrush></Border.Background>
  <Grid Margin="17,0,16,0">

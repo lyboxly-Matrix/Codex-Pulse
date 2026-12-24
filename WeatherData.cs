@@ -144,10 +144,12 @@ internal static class WeatherService {
             return true;
         }catch{return false;}
     }
+    public static bool IsDrizzle(int? code){return code==51||code==53||code==55;}
     public static string Condition(int? code){
+        if(IsDrizzle(code))return "毛毛雨";
         switch(code){
             case 0:return "晴";case 1:return "晴间多云";case 2:return "多云";case 3:return "阴";
-            case 45:case 48:return "雾";case 51:case 53:case 55:return "毛毛雨";
+            case 45:case 48:return "雾";
             case 56:case 57:case 66:case 67:return "冻雨";
             case 61:return "小雨";case 63:return "中雨";case 65:return "大雨";
             case 71:return "小雪";case 73:return "中雪";case 75:return "大雪";case 77:return "雪粒";
@@ -160,6 +162,7 @@ internal static class WeatherService {
         if(code==1||code==2)return night?"haze-moon":"haze";
         if(code==3||!code.HasValue)return "cloud";
         if(code<=48)return "cloud-fog";
+        if(IsDrizzle(code))return "cloud-drizzle";
         if(code>=95)return "cloud-storm";
         if((code>=71&&code<=77)||code==85||code==86)return "cloud-snow";
         return "cloud-rain";

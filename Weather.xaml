@@ -8,7 +8,7 @@
   </Style>
   <Style TargetType="Button" BasedOn="{StaticResource bar}"/>
  </Grid.Resources>
- <Grid.RowDefinitions><RowDefinition Height="1.03*" MinHeight="143"/><RowDefinition Height="72"/><RowDefinition Height="33"/><RowDefinition Height="153"/><RowDefinition Height="1.1*" MinHeight="161"/><RowDefinition Height="26"/></Grid.RowDefinitions>
+ <Grid.RowDefinitions><RowDefinition Height="1.03*" MinHeight="141"/><RowDefinition Height="68"/><RowDefinition Height="32"/><RowDefinition Height="166"/><RowDefinition Height="1.1*" MinHeight="155"/><RowDefinition Height="24"/></Grid.RowDefinitions>
  <Grid ClipToBounds="True">
   <Image Name="Backdrop" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
   <Image Name="FadeLayer" IsHitTestVisible="False" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -39,7 +39,7 @@
    </StackPanel>
   </Border>
  </Grid>
- <Border Grid.Row="1" CornerRadius="15" Margin="17,2" Background="#0C2B27" BorderBrush="#235047" BorderThickness="1" Padding="13,0">
+ <Border Name="KickPanel" Grid.Row="1" CornerRadius="15" Margin="17,2" Background="#0C2B27" BorderBrush="#235047" BorderThickness="1" Padding="13,0">
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <StackPanel VerticalAlignment="Center" Margin="0,0,14,0"><StackPanel Orientation="Horizontal" Name="KickTitle"/><Image Name="Rating" Stretch="None" HorizontalAlignment="Left" Height="27" Margin="0,1,0,0"/></StackPanel>
@@ -57,7 +57,7 @@
   <StackPanel Name="HoursTitle" Orientation="Horizontal" Margin="8,0"/>
  </DockPanel>
  <Grid Grid.Row="3" >
-  <Grid Name="Waves" Margin="62,43,15,0" Height="21" VerticalAlignment="Top"/>
+  <Grid Name="Waves" Margin="62,60,15,0" Height="18" VerticalAlignment="Top" IsHitTestVisible="False"/>
   <StackPanel Name="HourLabels" Width="46" HorizontalAlignment="Left" Margin="16,0,0,0"/>
   <UniformGrid Name="Hours" Columns="12" Rows="1" Margin="62,0,15,0"/>
  </Grid>
