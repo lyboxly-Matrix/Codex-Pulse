@@ -53,6 +53,12 @@ internal sealed class Forecast {
     public string timezone {get;set;}
     public DateTime LocalNow(){return DateTime.UtcNow.AddSeconds(utc_offset_seconds);}
     public DateTime Stamp(){return DateTime.ParseExact(current.time,"yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture);}
+    public const int LastStart=5*24-12;
+    public int WindowStart(DateTime localNow){
+        // Cached forecasts can start on a previous date. Keep all 12 columns in range.
+        int index=(localNow.Date-Stamp().Date).Days*24+localNow.Hour;
+        return Math.Max(0,Math.Min(LastStart,index));
+    }
     public int Hour(){return Array.FindIndex(hourly.time,s=>String.CompareOrdinal(s,current.time)>0);}
     public void Validate(){
         if(current==null||!current.temperature_2m.HasValue||!current.weather_code.HasValue||hourly==null||daily==null||

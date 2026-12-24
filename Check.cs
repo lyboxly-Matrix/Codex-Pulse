@@ -8,6 +8,19 @@ using System.IO;
 namespace Pulse {
 static class Check {
     static void Assert(bool test,string s){if(!test)throw new Exception(s);}
+    static void CheckWeather(){
+        var f=new Forecast{current=new NowData{time="2026-12-31T19:30"}};
+        var date=f.Stamp().Date;
+        Assert(f.WindowStart(date.AddMinutes(-1))==0,"before forecast");
+        Assert(f.WindowStart(date.AddHours(19).AddMinutes(59))==19,"current hour");
+        Assert(f.WindowStart(date.AddHours(20))==20,"hour rollover");
+        Assert(f.WindowStart(date.AddHours(23))+11==34,"overnight window");
+        Assert(f.WindowStart(date.AddDays(1))==24,"cached data after midnight");
+        Assert(f.WindowStart(date.AddDays(5))==108,"last complete window");
+        f.current.time="2027-01-01T00:00";
+        Assert(f.WindowStart(date.AddDays(1))==0,"fresh data after midnight");
+        Console.WriteLine("Hourly forecast window checks passed.");
+    }
     static void CheckTrends(){
         var now=DateTime.UtcNow;
         var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"trend-"+Guid.NewGuid().ToString("N")+".csv");
@@ -83,6 +96,7 @@ static class Check {
     }
     static int Main(string[] args){
         try{
+            if(args.Contains("weather")){CheckWeather();return 0;}
             if(args.Contains("trends")){CheckTrends();return 0;}
             if(args.Contains("socket")){CheckSocket();return 0;}
             if(args.Contains("rate")||args.Contains("tuner")){

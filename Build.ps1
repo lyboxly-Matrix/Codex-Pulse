@@ -20,10 +20,10 @@ try{
  if(!$Check){
    $params+=@('GoldSkin.cs','Markets.cs','MarketData.cs','/resource:Markets.xaml,Markets.xaml')
    $params+=@('Portfolio.cs','Positions.cs','/resource:Portfolio.xaml,Portfolio.xaml','/r:System.Security.dll','/r:Microsoft.VisualBasic.dll')
-   $params+=@('Weather.cs','WeatherData.cs','Football.cs','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll')
+   $params+=@('Weather.cs','Football.cs')
    foreach($res in 'Weather.xaml','WeatherIcons.txt','Tabler-LICENSE.txt','Taihu.jpg','Skyline.jpg','Bridge.jpg','Buns.jpg','Canal.jpg','Theatre.jpg'){$params+="/resource:$res,$res"}
  }
- $params+=@('Journal.cs','Trends.cs','Network.cs','Model.cs','Optimize.cs')
+ $params+=@('Journal.cs','Trends.cs','Network.cs','Model.cs','Optimize.cs','WeatherData.cs','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll')
  & $csc @params
  if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $stage)){throw 'Compilation failed'}
  $id=[Reflection.AssemblyName]::GetAssemblyName($stage)

@@ -60,4 +60,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1 -Check
 .\bin\Check.exe rate
 .\bin\Check.exe socket
 .\bin\Check.exe trends
+.\bin\Check.exe weather
 ```

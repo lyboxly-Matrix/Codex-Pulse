@@ -97,7 +97,7 @@ internal sealed class WeatherPage : Grid {
         if(data!=null){offline=true;status="本地缓存";ResetDay();}
         Restyle();
         timer.Tick+=(s,e)=>Tick();
-        IsVisibleChanged+=(s,e)=>{GalleryState();if(IsVisible){timer.Start();Tick();}else{timer.Stop();Dismiss();}};
+        IsVisibleChanged+=(s,e)=>{GalleryState();if(IsVisible){ResetDay();Tick();timer.Start();}else{timer.Stop();Dismiss();}};
     }
     public void Restyle(){
         lastImage="";
@@ -158,11 +158,13 @@ internal sealed class WeatherPage : Grid {
     }
     void Tick(){
         if(!IsVisible)return;
-        if((DateTime.UtcNow>=next||data!=null&&!offline&&!Fresh())&&!loading){Load(record.city);return;}
-        if(data!=null&&!loading)Render();
+        var utc=DateTime.UtcNow;
+        timer.Interval=TimeSpan.FromMilliseconds(60000-utc.Second*1000-utc.Millisecond);
+        if(data!=null)Render();
+        if((utc>=next||data!=null&&!offline&&!Fresh())&&!loading)Load(record.city);
     }
     void ResetDay(){
-        day=0;chosen=-1;following=true;first=data==null?0:data.LocalNow().Hour+1;
+        day=0;chosen=-1;following=true;
     }
     bool Fresh(){
         if(data==null||offline)return false;
@@ -208,29 +210,35 @@ internal sealed class WeatherPage : Grid {
     }
     void Shift(int delta){
         if(data==null)return;
-        first=Math.Max(0,Math.Min(108,first+delta));day=first/24;chosen=-1;following=false;Render();
+        first=Math.Max(0,Math.Min(Forecast.LastStart,first+delta));day=first/24;chosen=-1;
+        following=first==data.WindowStart(data.LocalNow());Render();
     }
     void SelectDay(int i){
+        var now=data.LocalNow();
+        if(data.Stamp().Date.AddDays(i)==now.Date){ResetDay();Render();return;}
         day=i;chosen=-1;
-        var best=MatchWindow.Best(record,i,data.LocalNow());following=false;
+        var best=MatchWindow.Best(record,i,now);following=false;
         first=i*24+(best==null?10:Math.Max(0,Math.Min(12,best.Start%24-4)));Render();
     }
     string DayName(int i){
         return Fresh()&&i==0?"今天":Fresh()&&i==1?"明天":data.Stamp().AddDays(i).ToString(Fresh()?"ddd":"M/d",CultureInfo.GetCultureInfo("zh-CN"));
     }
     void Render(){
-        Txt("Status").Text=status;
+        if(!loading)Txt("Status").Text=status;
         Get<Grid>("Waves").Visibility=data!=null?Visibility.Visible:Visibility.Collapsed;
         foreach(var key in new[]{"DayLabel","NextHours","PrevHours"})Btn(key).IsEnabled=data!=null;
         if(data==null){Heading(Get<Image>("Rating"),"待确认",20,"AAC5C4");Txt("KickTime").Text=loading?"正在读取预报":"等待有效预报";return;}
         bool ok=Fresh();var now=data.LocalNow();
-        if(following&&ok)first=now.Hour+1;
-        Btn("Rule").Content=record.Count()+" 家对照";
-        Txt("Status").Text=(status==""?"":status+"  ·  ")+(ok?record.Model()+"  ·  当地 "+now.ToString("HH:mm")+"   ·   点日期看推荐，点整点查开球条件":"预报已过期或离线，暂停踢球建议");
-        Txt("Status").Foreground=ColorKit.B(ok?"9CC0B8":"FFCA7F");
-        Btn("PrevHours").IsEnabled=first>0;Btn("NextHours").IsEnabled=first<108;
-        Btn("DayLabel").Content=DayName(first/24)+" "+(first%24).ToString("00")+":00 – "+(first/24!=(first+11)/24?"次日 ":"")+((first+11)%24).ToString("00")+":00";
         if(chosen>=0&&data.Stamp().Date.AddHours(chosen)<now)chosen=-1;
+        if(following){
+            first=data.WindowStart(now);
+            if(chosen<0)day=first/24;
+        }
+        Btn("Rule").Content=record.Count()+" 家对照";
+        if(!loading)Txt("Status").Text=(status==""?"":status+"  ·  ")+(ok?record.Model()+"  ·  当地 "+now.ToString("HH:mm")+"   ·   点日期看推荐，点整点查开球条件":"预报已过期或离线，暂停踢球建议");
+        Txt("Status").Foreground=ColorKit.B(ok?"9CC0B8":"FFCA7F");
+        Btn("PrevHours").IsEnabled=first>0;Btn("NextHours").IsEnabled=first<Forecast.LastStart;
+        Btn("DayLabel").Content=DayName(first/24)+" "+(first%24).ToString("00")+":00 – "+(first/24!=(first+11)/24?"次日 ":"")+((first+11)%24).ToString("00")+":00";
         var best=ok?Enumerable.Range(0,5).Select(i=>MatchWindow.Best(record,i,now)).ToArray():new MatchWindow[5];
         game=chosen>=0&&ok?MatchWindow.Compare(record,chosen):best[day];
         string title=DayName(day)+"  ";

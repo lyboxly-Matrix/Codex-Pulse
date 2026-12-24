@@ -52,7 +52,7 @@
  </Border>
  <DockPanel Grid.Row="2" Margin="16,2">
   <Button Name="NextHours" DockPanel.Dock="Right" ToolTip="后 12 小时" FontFamily="Segoe MDL2 Assets" Content="&#xE76C;"/>
-  <Button Name="DayLabel" DockPanel.Dock="Right" ToolTip="回到未来 12 小时" FontSize="12" Foreground="#BBDBD1"/>
+  <Button Name="DayLabel" DockPanel.Dock="Right" ToolTip="回到当前小时并自动跟随" FontSize="12" Foreground="#BBDBD1"/>
   <Button Name="PrevHours" DockPanel.Dock="Right" ToolTip="前 12 小时" FontFamily="Segoe MDL2 Assets" Content="&#xE76B;"/>
   <StackPanel Name="HoursTitle" Orientation="Horizontal" Margin="8,0"/>
  </DockPanel>
