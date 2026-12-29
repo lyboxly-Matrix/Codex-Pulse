@@ -4,6 +4,10 @@ Windows 上的轻量级 Codex 网络监视器。查看连接卡在哪一层，�
 
 **[下载 Windows x64 单文件程序](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest/download/Codex-Pulse.exe)** · [版本与校验文件](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest) · [使用与构建说明](使用与构建.md)
 
+## 1.17.1 标题栏修复
+
+修复深海霓光和极光琉璃主题在开启玻璃效果时，右上角窗口按钮出现重影的问题。正文不透明度仍可独立调节。
+
 ## 1.17.0 踢球心血管提示
 
 天气页的「踢球 · 90 分钟」会根据所选场次显示防寒、降强度或改期提醒。点击「心血管提示」可查看赛前注意事项及需要立即停踢求助的症状。切换日期或开球时间后同步更新，离线时仍可查看通用注意事项。

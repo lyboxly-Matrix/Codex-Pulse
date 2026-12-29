@@ -83,8 +83,20 @@ public partial class PanelWindow {
                 legacy=Glass.LegacyBlur(h,enable)&&enable;glassActive=legacy;
             }
         }catch(EntryPointNotFoundException){}catch(DllNotFoundException){}
-        WindowChrome.GetWindowChrome(this).GlassFrameThickness=new Thickness(glassActive?-1:0);
+        var chrome=WindowChrome.GetWindowChrome(this);
+        chrome.GlassFrameThickness=new Thickness(glassActive?-1:0);
         source.CompositionTarget.BackgroundColor=glassActive?Colors.Transparent:Glass.Base.Color;
+        // Studio hides the opaque FrameTop. Back its translucent wallpaper only
+        // over the native caption, so DWM's buttons cannot show through it.
+        if(glassActive&&StudioSkin.Active){
+            var ink=ColorKit.Raw(StudioSkin.Dark?"1B2046":"504178").Color;
+            var clear=ink;clear.A=0;
+            double top=chrome.CaptionHeight;
+            var backing=new LinearGradientBrush(ink,clear,new Point(0,top),new Point(0,top+30)){
+                MappingMode=BrushMappingMode.Absolute
+            };
+            backing.Freeze();Background=backing;
+        }else Background=Brushes.Transparent;
         Tint();
     }
     void Tint(){
