@@ -9,19 +9,19 @@ class WeatherTests {
         if(!pass)throw new Exception(name);
         cases++;
     }
-    static T?[] Filled<T>(T value,int count=120) where T:struct {
+    static T?[] Filled<T>(T value,int count=Forecast.Days*24) where T:struct {
         return Enumerable.Repeat((T?)value,count).ToArray();
     }
     static Forecast Model(string stamp){
         DateTime start=new DateTime(2026,12,31);
         var f=new Forecast{
             utc_offset_seconds=28800,current=new NowData{time="2026-12-31T"+stamp,temperature_2m=16,weather_code=0},
-            hourly=new Period{time=Enumerable.Range(0,120).Select(i=>start.AddHours(i).ToString("yyyy-MM-dd'T'HH:00")).ToArray(),
+            hourly=new Period{time=Enumerable.Range(0,Forecast.Days*24).Select(i=>start.AddHours(i).ToString("yyyy-MM-dd'T'HH:00")).ToArray(),
                 weather_code=Filled(0),temperature_2m=Filled(16.0),apparent_temperature=Filled(16.0),
                 wind_speed_10m=Filled(2.0),wind_gusts_10m=Filled(5.0),wind_direction_10m=Filled(90.0),
                 precipitation_probability=Filled(10.0),precipitation=Filled(0.0),is_day=Filled(1)},
-            daily=new Period{time=Enumerable.Range(0,5).Select(i=>start.AddDays(i).ToString("yyyy-MM-dd")).ToArray(),
-                temperature_2m_min=Filled(13.0,5),temperature_2m_max=Filled(19.0,5),weather_code=Filled(0,5)}
+            daily=new Period{time=Enumerable.Range(0,Forecast.Days).Select(i=>start.AddDays(i).ToString("yyyy-MM-dd")).ToArray(),
+                temperature_2m_min=Filled(13.0,Forecast.Days),temperature_2m_max=Filled(19.0,Forecast.Days),weather_code=Filled(0,Forecast.Days)}
         };
         f.Validate();
         return f;
@@ -73,7 +73,7 @@ class WeatherTests {
         Check(MatchWindow.Evaluate(h,21).BeforeRain==1&&MatchWindow.Evaluate(h,22).BeforeRain==0,"3h boundary");
         Check(MatchWindow.Compare(All(a,b,c),19).Rank==1,"wet minority");
         Check(MatchWindow.Compare(All(a,b,c),19).Detail.Contains("赛前"),"wet explanation");
-        Check(h.Rain(119)==null&&h.Chance(-1)==null,"no outside grid");
+        Check(h.Rain(119)==0&&h.Rain(167)==null&&h.Chance(-1)==null,"precipitation across days five and six and end of week");
         h.precipitation[24]=0.3;
         Check(h.Rain(23)==0.3&&MatchWindow.Evaluate(h,23).Rank==1,"cross midnight");
         h.precipitation[25]=0.5;h.precipitation[26]=0.2;
@@ -100,8 +100,25 @@ class WeatherTests {
         Check(MatchWindow.Compare(All(a,b,c),18).Rank==1,"30 percentage point spread");
         Check(MatchWindow.Best(All(a,b,c),0,a.Stamp()).Start>=18,"only future kickoff");
         Check(MatchWindow.Best(All(a,b,c),0,a.Stamp().Date.AddHours(21).AddMinutes(1))==null,"no late kickoff");
-        Check(MatchWindow.Best(All(a,b,c),4,a.Stamp()).Rank==0,"last day in range");
+        Check(MatchWindow.Best(All(a,b,c),5,a.Stamp()).Start==126,"sixth day kickoff");
+        Check(MatchWindow.Best(All(a,b,c),6,a.Stamp()).Start==150,"seventh day kickoff");
+        c.hourly.apparent_temperature[167]=2;
+        var latest=MatchWindow.Compare(All(a,b,c),165);
+        Check(latest.Complete&&latest.Rank==1&&HeartAdvice.For(All(a,b,c),latest,true).Summary.Contains("偏冷"),"last 21:00 kickoff uses 23:00");
+        Check(MatchWindow.Compare(All(a,b,c),166).Rank==3,"no kickoff past available hours");
         var serializer=new JavaScriptSerializer();var r=All(a,b,c);
+        var old=Model("17:15");
+        old.daily.time=old.daily.time.Take(5).ToArray();
+        old.daily.temperature_2m_min=Filled(10.0,5);old.daily.temperature_2m_max=Filled(18.0,5);
+        old.hourly.time=old.hourly.time.Take(120).ToArray();
+        var restored=WeatherService.ParseCache(serializer.Serialize(new {city=r.city,sources=new[]{old,null,null}}));
+        Check(restored.data.WindowStart(old.Stamp().AddDays(6))==108,"legacy offline cache retains five safe days");
+        bool incomplete=false;
+        try{old.Validate();}catch(InvalidDataException){incomplete=true;}
+        Check(incomplete,"reject partial live week");
+        var shortWeek=Model("17:15");
+        shortWeek.hourly.time=shortWeek.hourly.time.Take(167).ToArray();
+        Check(WeatherService.ParseCache(serializer.Serialize(new {city=r.city,sources=new[]{a,b,shortWeek}})).Count()==2,"exclude truncated seventh day");
         a.hourly.time[5]="broken";
         Check(WeatherService.ParseCache(serializer.Serialize(r)).Count()==2,"partial v2 cache recovery");
         Check(WeatherService.ParseCache(serializer.Serialize(new {city=r.city,sources=r.sources})).Count()==2,"without data copy");

@@ -134,14 +134,16 @@ static class Check {
         Console.WriteLine("Calendar checks passed for {0} days.",count);
     }
     static void CheckWeather(){
-        var f=new Forecast{current=new NowData{time="2026-12-31T19:30"}};
+        var f=new Forecast{current=new NowData{time="2026-12-31T19:30"},daily=new Period{time=new string[Forecast.Days]}};
         var date=f.Stamp().Date;
         Assert(f.WindowStart(date.AddMinutes(-1))==0,"before forecast");
         Assert(f.WindowStart(date.AddHours(19).AddMinutes(59))==19,"current hour");
         Assert(f.WindowStart(date.AddHours(20))==20,"hour rollover");
         Assert(f.WindowStart(date.AddHours(23))+11==34,"overnight window");
         Assert(f.WindowStart(date.AddDays(1))==24,"cached data after midnight");
-        Assert(f.WindowStart(date.AddDays(5))==108,"last complete window");
+        Assert(f.WindowStart(date.AddDays(5))==120,"sixth day window");
+        Assert(f.WindowStart(date.AddDays(6).AddHours(23))==156,"last complete window");
+        Assert(f.WindowStart(date.AddDays(7))==156,"past the seventh day");
         f.current.time="2027-01-01T00:00";
         Assert(f.WindowStart(date.AddDays(1))==0,"fresh data after midnight");
         Console.WriteLine("Hourly forecast window checks passed.");

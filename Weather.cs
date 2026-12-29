@@ -26,7 +26,7 @@ internal sealed class WeatherPage : Grid {
     WeatherRecord ratedRecord;
     MatchWindow[] recommendations,drawn;
     int ratedStart,drawnFirst,drawnDay,drawnSlot;
-    readonly Action<double>[] resizeRows=new Action<double>[5];
+    readonly Action<double>[] resizeRows=new Action<double>[Forecast.Days];
     bool following=true;
     WeatherRecord record=WeatherService.Restore();
     Forecast data {get{return record.data;}}
@@ -137,7 +137,6 @@ internal sealed class WeatherPage : Grid {
         }
         Btn("City").IsEnabled=Btn("Reload").IsEnabled=!loading;
         Get<Grid>("Waves").Children.Add(linePlot);
-        Get<StackPanel>("DaysTitle").Children.Add(Badge("calendar","未来五天",14));
         Get<StackPanel>("KickTitle").Children.Add(Badge("ball-football","踢球 · 90 分钟",12));
         Hook("City",Cities);Hook("Reload",()=>Load(record.city));Hook("Search",Search);
         Hook("Rule",Compare);Hook("Heart",ShowHeart);Hook("Dismiss",Dismiss);
@@ -223,7 +222,8 @@ internal sealed class WeatherPage : Grid {
         // The same forecast only needs re-ranking when a kickoff expires.
         int start=valid?(int)Math.Ceiling((now-data.Stamp().Date).TotalHours):-1;
         if(record!=ratedRecord||start!=ratedStart){
-            recommendations=valid?Enumerable.Range(0,5).Select(i=>MatchWindow.Best(record,i,now)).ToArray():new MatchWindow[5];
+            int days=data.daily.time.Length;
+            recommendations=valid?Enumerable.Range(0,days).Select(i=>MatchWindow.Best(record,i,now)).ToArray():new MatchWindow[days];
             ratedRecord=record;ratedStart=start;
         }
         return recommendations;
@@ -254,6 +254,9 @@ internal sealed class WeatherPage : Grid {
         var label=Badge("map-pin",city,20,"F2FFF8");label.MaxWidth=270;label.Children.Add(Icon("chevron-down",17,"B3FFE1"));
         Btn("City").Content=label;Btn("City").ToolTip=record.city.Label()+" · 切换城市";
         Btn("Reload").Content=Badge("refresh",data==null?"刷新":data.Stamp().ToString("HH:mm")+" 更新",12);
+        var daysTitle=Get<StackPanel>("DaysTitle");
+        daysTitle.Children.Clear();
+        daysTitle.Children.Add(Badge("calendar",data!=null&&data.daily.time.Length<Forecast.Days?"五天缓存":"未来七天",14));
         if(data==null)return;
         var d=data.current;var t=data.Stamp();
         Txt("Date").Text=t.ToString("M月d日 ddd",CultureInfo.GetCultureInfo("zh-CN"));
@@ -268,7 +271,7 @@ internal sealed class WeatherPage : Grid {
     }
     void Shift(int delta){
         if(data==null)return;
-        first=Math.Max(0,Math.Min(Forecast.LastStart,first+delta));day=first/24;chosen=-1;
+        first=Math.Max(0,Math.Min(data.LastStart(),first+delta));day=first/24;chosen=-1;
         following=first==data.WindowStart(data.LocalNow());Render();
     }
     void SelectDay(int i){
@@ -295,7 +298,7 @@ internal sealed class WeatherPage : Grid {
         Btn("Rule").Content=record.Count()+" 家对照";
         if(!loading)Txt("Status").Text=(status==""?"":status+"  ·  ")+(ok?record.Model()+"  ·  当地 "+now.ToString("HH:mm")+"  ·  降水为随后一小时  ·  点日期看推荐，点整点查开球":"预报已过期或离线，暂停踢球建议");
         Txt("Status").Foreground=ColorKit.B(ok?"9CC0B8":"FFCA7F");
-        Btn("PrevHours").IsEnabled=first>0;Btn("NextHours").IsEnabled=first<Forecast.LastStart;
+        Btn("PrevHours").IsEnabled=first>0;Btn("NextHours").IsEnabled=first<data.LastStart();
         Btn("DayLabel").Content=DayName(first/24)+" "+(first%24).ToString("00")+":00 – "+(first/24!=(first+11)/24?"次日 ":"")+((first+11)%24).ToString("00")+":00";
         var best=Recommendations(ok,now);
         if(drawn==best&&drawnFirst==first&&drawnDay==day&&drawnSlot==chosen)return;
@@ -371,12 +374,12 @@ internal sealed class WeatherPage : Grid {
     void DrawDays(MatchWindow[] best){
         var target=Get<UniformGrid>("Days");target.Children.Clear();var d=data.daily;
         double lo=d.temperature_2m_min.Min().Value-1,hi=d.temperature_2m_max.Max().Value+1;
-        for(int k=0;k<5;k++){
+        for(int k=0;k<best.Length;k++){
             int i=k;var m=best[i];
             var grid=new Grid();
             foreach(int w in new[]{65,35,71,45,0,45,86,118})grid.ColumnDefinitions.Add(new ColumnDefinition{Width=w==0?new GridLength(1,GridUnitType.Star):new GridLength(w)});
             double a=d.temperature_2m_min[i].Value,b=d.temperature_2m_max[i].Value;
-            var items=new FrameworkElement[]{Text(DayName(i),13,"F0FFF9",day==i),Sky(d.weather_code[i],false,22),Text(WeatherService.Condition(d.weather_code[i]),13),
+            var items=new FrameworkElement[]{Text(DayName(i),13,"F0FFF9",day==i),Sky(d.weather_code[i],false,19),Text(WeatherService.Condition(d.weather_code[i]),13),
               Text(Num(a,"°"),13),Track(i,grid,(a-lo)/(hi-lo),(b-lo)/(hi-lo),"B1FF86"),Text(Num(b,"°"),13),
               Text(Num(d.precipitation_probability_max[i],"%"),13,"A4EBE4"),Text(m==null?"—":m.Rank>=2?m.Grade:m.Grade+" "+m.Range.Substring(0,5),12,m==null?"809990":m.Color,true)};
             for(int j=0;j<items.Length;j++){Grid.SetColumn(items[j],j);grid.Children.Add(items[j]);}

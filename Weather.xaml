@@ -8,28 +8,31 @@
   </Style>
   <Style TargetType="Button" BasedOn="{StaticResource bar}"/>
  </Grid.Resources>
- <Grid.RowDefinitions><RowDefinition Height="1.03*" MinHeight="141"/><RowDefinition Height="68"/><RowDefinition Height="32"/><RowDefinition Height="166"/><RowDefinition Height="1.1*" MinHeight="155"/><RowDefinition Height="24"/></Grid.RowDefinitions>
+ <Grid.RowDefinitions><RowDefinition Height="0.85*" MinHeight="114"/><RowDefinition Height="68"/><RowDefinition Height="32"/><RowDefinition Height="166"/><RowDefinition Height="1.2*" MinHeight="182"/><RowDefinition Height="24"/></Grid.RowDefinitions>
  <Grid ClipToBounds="True">
   <Image Name="Backdrop" Opacity=".87" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
   <Image Name="FadeLayer" IsHitTestVisible="False" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
   <Border Name="PhotoWash"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Offset="0" Color="#DE031614"/><GradientStop Offset=".36" Color="#A6041B1C"/><GradientStop Offset=".72" Color="#07041B1C"/></LinearGradientBrush></Border.Background></Border>
   <Border Name="PhotoBase"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Offset=".64" Color="#00051817"/><GradientStop Offset="1" Color="#F7051817"/></LinearGradientBrush></Border.Background></Border>
   <Grid Name="Artwork" IsHitTestVisible="False"/>
-  <StackPanel VerticalAlignment="Center" Margin="22,0,0,0" HorizontalAlignment="Left">
+  <Grid MaxHeight="141" Margin="22,0,0,0" HorizontalAlignment="Left">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="26"/></Grid.RowDefinitions>
    <StackPanel Orientation="Horizontal">
     <Button Name="City" Padding="2,1" Foreground="White" FontSize="20" FontWeight="SemiBold"/>
     <TextBlock Name="Date" VerticalAlignment="Center" Margin="12,2,0,0" Foreground="#CEE3DF"/>
    </StackPanel>
-   <StackPanel Orientation="Horizontal" Height="82">
-    <TextBlock Name="Degrees" FontSize="64" FontWeight="Light" VerticalAlignment="Center" Text="—"/>
+   <StackPanel Grid.Row="1" Orientation="Horizontal">
+    <Viewbox StretchDirection="DownOnly">
+     <TextBlock Name="Degrees" FontSize="64" FontWeight="Light" VerticalAlignment="Center" Text="—"/>
+    </Viewbox>
     <ContentControl Name="Symbol" VerticalAlignment="Center" Margin="18,5,9,0"/>
     <StackPanel VerticalAlignment="Center">
      <Image Name="Condition" Height="29" Stretch="None" HorizontalAlignment="Left"/>
      <TextBlock Name="HiLo" FontSize="14" Foreground="#DBFFF5" Margin="0,4,0,0"/>
     </StackPanel>
    </StackPanel>
-   <StackPanel Name="Readings" Orientation="Horizontal" Height="26"/>
-  </StackPanel>
+   <StackPanel Name="Readings" Grid.Row="2" Orientation="Horizontal"/>
+  </Grid>
   <Button Name="Reload" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,14,18,0" Padding="10,5" Background="#C5061D1A" Foreground="#E1FFF7" ToolTip="刷新天气"/>
   <Border Name="Gallery" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,18,9" Background="#C1051B19" CornerRadius="13">
    <StackPanel Orientation="Horizontal" Height="26">
@@ -76,13 +79,13 @@
   <UniformGrid Name="Hours" Columns="12" Rows="1" Margin="62,0,15,0"/>
  </Grid>
  <Grid Grid.Row="4" Margin="18,0" >
-  <Grid.RowDefinitions><RowDefinition Height="29"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <Grid.RowDefinitions><RowDefinition Height="26"/><RowDefinition Height="*"/></Grid.RowDefinitions>
   <DockPanel>
    <TextBlock DockPanel.Dock="Right" Foreground="#9DC8BB" Text="踢球时段" Width="118" TextAlignment="Center" VerticalAlignment="Center" FontSize="12"/>
    <TextBlock DockPanel.Dock="Right" Foreground="#9DC8BB" Text="降水概率" Width="86" TextAlignment="Center" VerticalAlignment="Center" FontSize="12"/>
    <StackPanel Name="DaysTitle" Orientation="Horizontal" Margin="8,0"/>
   </DockPanel>
-  <UniformGrid Name="Days" Grid.Row="1" Rows="5" Columns="1"/>
+  <UniformGrid Name="Days" Grid.Row="1" Columns="1"/>
  </Grid>
  <DockPanel Grid.Row="5" Margin="18,0,12,0">
   <Button Name="SourceLink" DockPanel.Dock="Right" FontSize="11" Content="Open-Meteo  ↗" Padding="5,1"/>

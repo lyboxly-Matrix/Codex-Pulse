@@ -273,7 +273,7 @@ public partial class PanelWindow {
             }
             if(content.Child==null||stage.ActualHeight<1)return;
             // Preserve the minimum working height of the detailed views, including
-            // the five forecast rows. Keep text at native size when space permits.
+            // the seven forecast rows. Keep text at native size when space permits.
             double zoom=Math.Min(1,stage.ActualHeight/612);
             content.LayoutTransform=zoom==1?Transform.Identity:new ScaleTransform(zoom,zoom);
         }

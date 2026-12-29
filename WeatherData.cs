@@ -60,11 +60,12 @@ internal sealed class Forecast {
     public string timezone {get;set;}
     public DateTime LocalNow(){return DateTime.UtcNow.AddSeconds(utc_offset_seconds);}
     public DateTime Stamp(){return DateTime.ParseExact(current.time,"yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture);}
-    public const int LastStart=5*24-12;
+    public const int Days=7;
+    public int LastStart(){return daily.time.Length*24-12;}
     public int WindowStart(DateTime localNow){
         // Cached forecasts can start on a previous date. Keep all 12 columns in range.
         int index=(localNow.Date-Stamp().Date).Days*24+localNow.Hour;
-        return Math.Max(0,Math.Min(LastStart,index));
+        return Math.Max(0,Math.Min(LastStart(),index));
     }
     static bool Valid(double? n,double min,double max){return n>=min&&n<=max;}
     static double?[] Values(double?[] values,int size,double min,double max){
@@ -80,11 +81,12 @@ internal sealed class Forecast {
             if(day?values[i]!=0&&values[i]!=1:WeatherService.Condition(values[i])=="未知")values[i]=null;
         return values;
     }
-    public void Validate(){
+    public void Validate(bool fromCache=false){
         if(current==null||!Valid(current.temperature_2m,-120,80)||WeatherService.Condition(current.weather_code)=="未知"||hourly==null||daily==null||
            hourly.time==null||daily.time==null||Math.Abs((long)utc_offset_seconds)>50400)throw new InvalidDataException();
         var t=Stamp();int h=hourly.time.Length,n=daily.time.Length;
-        if(h<120||n<5)throw new InvalidDataException();
+        // Keep the previous five-day cache usable offline until a full week arrives.
+        if((n!=Days&&!(fromCache&&n==5))||h<n*24)throw new InvalidDataException();
         foreach(var a in new Array[]{daily.temperature_2m_min,daily.temperature_2m_max})
             if(a==null||a.Length!=daily.time.Length)throw new InvalidDataException();
         for(int i=0;i<n;i++)if(daily.time[i]!=t.AddDays(i).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)||
@@ -153,7 +155,7 @@ internal static class WeatherService {
         var url=String.Format(CultureInfo.InvariantCulture,"https://api.open-meteo.com/v1/forecast?latitude={0:0.####}&longitude={1:0.####}",city.latitude,city.longitude)
             +"&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,is_day"
             +"&hourly=temperature_2m,weather_code,precipitation_probability,precipitation,is_day,apparent_temperature,wind_gusts_10m,wind_speed_10m,wind_direction_10m"
-            +"&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&wind_speed_unit=ms&timezone=auto&forecast_days=5";
+            +"&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&wind_speed_unit=ms&timezone=auto&forecast_days="+Forecast.Days;
         try{
             var d=await Fetch<Forecast>(url+"&models="+model).ConfigureAwait(false);
             d.Validate();
@@ -170,7 +172,7 @@ internal static class WeatherService {
         // Every member has a validated time grid. Pick the largest common
         // 30-minute window, so a lagging first feed cannot veto two newer ones.
         var groups=src.Where(f=>f!=null).Select(start=>src.Where(f=>f!=null&&
-            f.utc_offset_seconds==start.utc_offset_seconds&&f.daily.time[0]==start.daily.time[0]&&
+            f.utc_offset_seconds==start.utc_offset_seconds&&f.daily.time.Length==start.daily.time.Length&&f.daily.time[0]==start.daily.time[0]&&
             f.Stamp()>=start.Stamp()&&(f.Stamp()-start.Stamp()).TotalMinutes<=30).ToArray());
         var group=groups.OrderByDescending(g=>g.Length).ThenByDescending(g=>g.Min(f=>f.Stamp())).FirstOrDefault();
         if(group==null)throw new InvalidDataException();
@@ -181,7 +183,7 @@ internal static class WeatherService {
         var r=new JavaScriptSerializer().Deserialize<WeatherRecord>(json);
         if(r==null||r.city==null||!r.city.Valid()||r.sources==null||r.sources.Length!=models.Length)throw new InvalidDataException();
         for(int i=0;i<r.sources.Length;i++){
-            try{if(r.sources[i]!=null)r.sources[i].Validate();}
+            try{if(r.sources[i]!=null)r.sources[i].Validate(true);}
             catch(InvalidDataException){r.sources[i]=null;}
             catch(FormatException){r.sources[i]=null;}
             catch(ArgumentException){r.sources[i]=null;}
