@@ -84,9 +84,15 @@ public partial class PanelWindow {
         if(holder!=null)holder.Child=null;
     }
     void ArrangePages(){
+        if(deck!=null)deck.ReleasePage();
         if(board!=null)Detach(board);
         board=null;tiles=null;
         foreach(var element in new FrameworkElement[]{Get<Grid>("MainBody"),markets,stocks,weather,calendar})Detach(element);
+        if(deck!=null&&!Multiple){
+            var content=Page(visible);
+            if(visible==Pages.Markets)markets.ApplyTheme();
+            deck.OpenPage(content);return;
+        }
         if(Multiple){
             tiles=new Grid{VerticalAlignment=VerticalAlignment.Top};
             tileColumns=0;
@@ -150,6 +156,10 @@ public partial class PanelWindow {
         }
     }
     void CaptionPages(){
+        if(deck!=null){
+            deck.Visibility=mini||Multiple?Visibility.Collapsed:Visibility.Visible;
+            ShowElement("FrameTop",mini||Multiple);
+        }
         ShowElement("Mini",mini);
         if(board!=null)board.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
         else Page(visible).Visibility=mini?Visibility.Collapsed:Visibility.Visible;
@@ -178,11 +188,12 @@ public partial class PanelWindow {
     }
     void OpenOptions(bool layout){
         if(popup!=null)popup.IsOpen=false;
-        var anchor=Btn(layout?"LayoutSwitch":"GlassSwitch");
+        var anchor=StudioAnchor(layout?"LayoutSwitch":"GlassSwitch");
         var ui=GoldSkin.Load("Flyout.xaml");
         ui.Resources[typeof(Button)]=root.Resources[typeof(Button)];
         var fly=popup=new Popup{PlacementTarget=anchor,Placement=PlacementMode.Bottom,HorizontalOffset=-112,
             Child=ui,AllowsTransparency=true,StaysOpen=false,PopupAnimation=PopupAnimation.Fade};
+        if(deck!=null&&!Multiple&&layout&&skin==Skin.Prism){fly.Placement=PlacementMode.Right;fly.HorizontalOffset=6;}
         ui.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape){fly.IsOpen=false;e.Handled=true;}};
         ((TextBlock)ui.FindName("Title")).Text=layout?"同屏显示":"背景不透明度";
         ((StackPanel)ui.FindName("Pages")).Visibility=layout?Visibility.Visible:Visibility.Collapsed;

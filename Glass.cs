@@ -74,7 +74,7 @@ public partial class PanelWindow {
         bool enable=opacityPercent<100&&Glass.Allowed();
         glassActive=false;
         try{
-            int dark=1,backdrop=enable?3:1;
+            int dark=MaterialSkin.Active?0:1,backdrop=enable?3:1;
             DwmSetWindowAttribute(h,20,ref dark,4);
             // DWMWA_SYSTEMBACKDROP_TYPE: desktop acrylic on Windows 11 22H2+.
             int result=DwmSetWindowAttribute(h,38,ref backdrop,4);
@@ -88,6 +88,7 @@ public partial class PanelWindow {
         Tint();
     }
     void Tint(){
+        if(StudioSkin.Active){root.Background=StudioSkin.Wall(glassActive?opacityPercent:100);return;}
         var g=new LinearGradientBrush(ColorKit.B("071B1B").Color,Glass.Base.Color,61);
         g.GradientStops.Add(new GradientStop(ColorKit.B("021312").Color,.56));
         g.Opacity=glassActive?opacityPercent/100.0:1;
@@ -97,7 +98,7 @@ public partial class PanelWindow {
         // Full-frame glass can expose DWM's native buttons underneath our own.
         // Keep only the caption strip opaque and leave the body tint adjustable.
         Glass.Soften(root,"Hero",.19);
-        Glass.Soften(root,"MetalStats",GoldSkin.Enabled?.62:.44);
+        Glass.Soften(root,"MetalStats",MaterialSkin.Active?.86:GoldSkin.Enabled?.62:.44);
         Glass.Soften(root,"FrameFoot",.42);
         if(matrix){
             Glass.Soften(root,"WaveShade",.68);

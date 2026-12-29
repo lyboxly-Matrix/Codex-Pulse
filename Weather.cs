@@ -23,6 +23,10 @@ internal sealed class WeatherPage : Grid {
     readonly Dictionary<string,Geometry> icons=new Dictionary<string,Geometry>();
     readonly ThermalLine linePlot=new ThermalLine();
     MatchWindow game;
+    WeatherRecord ratedRecord;
+    MatchWindow[] recommendations,drawn;
+    int ratedStart,drawnFirst,drawnDay,drawnSlot;
+    readonly Action<double>[] resizeRows=new Action<double>[5];
     bool following=true;
     WeatherRecord record=WeatherService.Restore();
     Forecast data {get{return record.data;}}
@@ -36,6 +40,8 @@ internal sealed class WeatherPage : Grid {
     readonly DispatcherTimer carousel=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMinutes(1)};
     int photo;
     bool stopped;
+    WeatherBanner banner;
+    bool showArt;
     bool InWuxi {get{return record.city.name.StartsWith("无锡")||record.city.name.Equals("Wuxi",StringComparison.OrdinalIgnoreCase);}}
     T Get<T>(string name) where T:FrameworkElement {return (T)ui.FindName(name);}
     Button Btn(string n){return Get<Button>(n);}
@@ -100,18 +106,42 @@ internal sealed class WeatherPage : Grid {
         IsVisibleChanged+=(s,e)=>{GalleryState();if(IsVisible){ResetDay();Tick();timer.Start();}else{timer.Stop();Dismiss();}};
     }
     public void Restyle(){
-        lastImage="";
+        lastImage="";drawn=null;
         if(ui!=null)Get<Grid>("Waves").Children.Remove(linePlot);
         Children.Clear();
         ui=GoldSkin.Load("Weather.xaml");Children.Add(ui);
         GoldSkin.Trim(ui,"KickPanel","Rule");
-        ui.Background=Brushes.Transparent;Glass.Soften(ui,"KickPanel",.57);
+        ui.Background=Brushes.Transparent;Glass.Soften(ui,"KickPanel",MaterialSkin.Active?.9:.57);
+        banner=MaterialSkin.Active?new WeatherBanner():null;
+        showArt=banner!=null;
+        if(banner!=null){
+            Get<Grid>("Artwork").Children.Add(banner);
+            // Let the forecast rows use spare height in a portrait window.
+            ui.SizeChanged+=(s,e)=>{
+                if(e.WidthChanged)((Grid)s).RowDefinitions[0].MaxHeight=WeatherBanner.MaxHeightFor(e.NewSize.Width);
+            };
+            var gallery=Get<Border>("Gallery");
+            gallery.Margin=new Thickness(0,0,8,7);
+            gallery.Background=ColorKit.B("ED051B19");
+            Btn("Reload").Margin=new Thickness(0,7,8,0);Btn("Reload").Padding=new Thickness(6,4,6,4);
+            Btn("Reload").Background=ColorKit.B("EB051B19");
+            Txt("PhotoTitle").ToolTip="切换材质插画与无锡背景";
+            // Give the text enough contrast while keeping the right half of the gallery clear.
+            var ink=ColorKit.Raw("F2F9F1").Color;
+            var wash=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(1,0)};
+            ink.A=242;wash.GradientStops.Add(new GradientStop(ink,0));
+            ink.A=210;wash.GradientStops.Add(new GradientStop(ink,.42));
+            ink.A=0;wash.GradientStops.Add(new GradientStop(ink,.74));
+            Get<Border>("PhotoWash").Background=wash;
+            Get<Border>("PhotoBase").Opacity=.04;
+        }
         Btn("City").IsEnabled=Btn("Reload").IsEnabled=!loading;
         Get<Grid>("Waves").Children.Add(linePlot);
         Get<StackPanel>("DaysTitle").Children.Add(Badge("calendar","未来五天",14));
         Get<StackPanel>("KickTitle").Children.Add(Badge("ball-football","踢球 · 90 分钟",12));
         Hook("City",Cities);Hook("Reload",()=>Load(record.city));Hook("Search",Search);
-        Hook("Rule",Compare);Hook("Dismiss",Dismiss);
+        Hook("Rule",Compare);Hook("Heart",ShowHeart);Hook("Dismiss",Dismiss);
+        LayoutHeart(ActualWidth);
         Hook("SourceLink",()=>Link("https://open-meteo.com/"));
         Get<StackPanel>("HoursTitle").Children.Add(Badge("clock","12 小时预报",14));
         Hook("DayLabel",()=>{ResetDay();Render();});
@@ -124,10 +154,11 @@ internal sealed class WeatherPage : Grid {
     }
     void GalleryState(){
         Get<Border>("Gallery").Visibility=InWuxi?Visibility.Visible:Visibility.Collapsed;
+        Btn("PhotoPause").Visibility=showArt?Visibility.Collapsed:Visibility.Visible;
         Btn("PhotoPause").Content=stopped?"\uE768":"\uE769";
         Btn("PhotoPause").ToolTip=stopped?"继续轮播":"暂停轮播，每分钟自动切换";
         carousel.Stop();
-        if(InWuxi&&!stopped&&IsVisible)carousel.Start();
+        if(InWuxi&&!stopped&&!showArt&&IsVisible)carousel.Start();
     }
     void SavePhoto(){
         try{
@@ -136,11 +167,22 @@ internal sealed class WeatherPage : Grid {
         }catch{Btn("PhotoNext").ToolTip="仅本次生效，无法保存背景偏好";}
     }
     void MovePhoto(int delta,bool manual){
-        photo=(photo+delta+pictures.Length)%pictures.Length;
+        int next=photo+delta;
+        if(showArt){showArt=false;photo=delta>0?0:pictures.Length-1;}
+        else if(banner!=null&&manual&&(next<0||next>=pictures.Length))showArt=true;
+        else photo=(next+pictures.Length)%pictures.Length;
         DisplayPhoto();
-        if(manual){SavePhoto();GalleryState();}
+        if(manual){if(!showArt)SavePhoto();GalleryState();}
     }
     void DisplayPhoto(){
+        if(banner!=null){
+            if(!InWuxi)showArt=true;
+            banner.Visibility=showArt?Visibility.Visible:Visibility.Collapsed;
+            if(showArt){
+                Txt("PhotoTitle").Text=Themes.Title(MaterialSkin.Current);
+                return;
+            }
+        }
         string name=(InWuxi?pictures[photo]:record.city.name.StartsWith("上海")?"Skyline":"Taihu")+".jpg";
         Txt("PhotoTitle").Text=titles[photo];
         if(lastImage==name)return;
@@ -162,15 +204,29 @@ internal sealed class WeatherPage : Grid {
         var utc=DateTime.UtcNow;
         timer.Interval=TimeSpan.FromMilliseconds(60000-utc.Second*1000-utc.Millisecond);
         if(data!=null)Render();
-        if((utc>=next||data!=null&&!offline&&!Fresh())&&!loading)Load(record.city);
+        if((utc>=next||data!=null&&!offline&&!Fresh())&&!loading&&!Get<Grid>("Overlay").IsVisible)Load(record.city);
     }
     void ResetDay(){
         day=0;chosen=-1;following=true;
     }
     bool Fresh(){
         if(data==null||offline)return false;
-        var now=data.LocalNow();var stamp=data.Stamp();
-        return now.Date==stamp.Date&&(now-stamp).TotalMinutes>=-10&&(now-stamp).TotalMinutes<120;
+        var now=data.LocalNow();
+        foreach(var source in record.sources){
+            if(source==null)continue;
+            var stamp=source.Stamp();
+            if(now.Date!=stamp.Date||(now-stamp).TotalMinutes< -10||(now-stamp).TotalMinutes>=120)return false;
+        }
+        return true;
+    }
+    MatchWindow[] Recommendations(bool valid,DateTime now){
+        // The same forecast only needs re-ranking when a kickoff expires.
+        int start=valid?(int)Math.Ceiling((now-data.Stamp().Date).TotalHours):-1;
+        if(record!=ratedRecord||start!=ratedStart){
+            recommendations=valid?Enumerable.Range(0,5).Select(i=>MatchWindow.Best(record,i,now)).ToArray():new MatchWindow[5];
+            ratedRecord=record;ratedStart=start;
+        }
+        return recommendations;
     }
     async void Load(Place city){
         if(loading)return;
@@ -179,10 +235,11 @@ internal sealed class WeatherPage : Grid {
         try{
             var fresh=await WeatherService.Read(city);var d=fresh.data;
             bool reset=city!=record.city||data==null||data.Stamp().Date!=d.Stamp().Date;
+            bool saved=await Task.Run(()=>WeatherService.Save(fresh));
             record=fresh;
             offline=false;next=DateTime.UtcNow.AddMinutes(15);
             if(reset)ResetDay();
-            status=WeatherService.Save(record)?"":"未能保存缓存";
+            status=saved?"":"未能保存缓存";
         }catch(Exception ex){
             bool same=city==record.city;
             if(same)offline=true;
@@ -194,7 +251,7 @@ internal sealed class WeatherPage : Grid {
     void Header(){
         string city=record.city.name;
         DisplayPhoto();GalleryState();
-        var label=Badge("map-pin",city,20,"F2FFF8");label.MaxWidth=270;label.Children.Add(Icon("chevron-down",17));
+        var label=Badge("map-pin",city,20,"F2FFF8");label.MaxWidth=270;label.Children.Add(Icon("chevron-down",17,"B3FFE1"));
         Btn("City").Content=label;Btn("City").ToolTip=record.city.Label()+" · 切换城市";
         Btn("Reload").Content=Badge("refresh",data==null?"刷新":data.Stamp().ToString("HH:mm")+" 更新",12);
         if(data==null)return;
@@ -205,9 +262,9 @@ internal sealed class WeatherPage : Grid {
         Heading(Get<Image>("Condition"),WeatherService.Condition(d.weather_code),22,"EDFFF9");
         Txt("HiLo").Text="最高 "+Num(data.daily.temperature_2m_max[0],"°")+"    最低 "+Num(data.daily.temperature_2m_min[0],"°");
         var line=Get<StackPanel>("Readings");line.Children.Clear();
-        line.Children.Add(Text("体感 "+Num(d.apparent_temperature,"°")+"     │    ",14));
-        line.Children.Add(Badge("droplet","湿度 "+Num(d.relative_humidity_2m,"%")+"     │    ",14));
-        line.Children.Add(Badge("wind",WeatherService.Wind(d),14));
+        line.Children.Add(Text("体感 "+Num(d.apparent_temperature,"°")+"     │    ",14,"E2FFF6"));
+        line.Children.Add(Badge("droplet","湿度 "+Num(d.relative_humidity_2m,"%")+"     │    ",14,"D1F4E9"));
+        line.Children.Add(Badge("wind",WeatherService.Wind(d),14,"D1F4E9"));
     }
     void Shift(int delta){
         if(data==null)return;
@@ -218,7 +275,7 @@ internal sealed class WeatherPage : Grid {
         var now=data.LocalNow();
         if(data.Stamp().Date.AddDays(i)==now.Date){ResetDay();Render();return;}
         day=i;chosen=-1;
-        var best=MatchWindow.Best(record,i,now);following=false;
+        var best=Recommendations(Fresh(),now)[i];following=false;
         first=i*24+(best==null?10:Math.Max(0,Math.Min(12,best.Start%24-4)));Render();
     }
     string DayName(int i){
@@ -228,7 +285,7 @@ internal sealed class WeatherPage : Grid {
         if(!loading)Txt("Status").Text=status;
         Get<Grid>("Waves").Visibility=data!=null?Visibility.Visible:Visibility.Collapsed;
         foreach(var key in new[]{"DayLabel","NextHours","PrevHours"})Btn(key).IsEnabled=data!=null;
-        if(data==null){Heading(Get<Image>("Rating"),"待确认",20,"AAC5C4");Txt("KickTime").Text=loading?"正在读取预报":"等待有效预报";return;}
+        if(data==null){Heading(Get<Image>("Rating"),"待确认",20,"AAC5C4");Txt("KickTime").Text=loading?"正在读取预报":"等待有效预报";UpdateHeart(false);return;}
         bool ok=Fresh();var now=data.LocalNow();
         if(chosen>=0&&data.Stamp().Date.AddHours(chosen)<now)chosen=-1;
         if(following){
@@ -236,33 +293,44 @@ internal sealed class WeatherPage : Grid {
             if(chosen<0)day=first/24;
         }
         Btn("Rule").Content=record.Count()+" 家对照";
-        if(!loading)Txt("Status").Text=(status==""?"":status+"  ·  ")+(ok?record.Model()+"  ·  当地 "+now.ToString("HH:mm")+"   ·   点日期看推荐，点整点查开球条件":"预报已过期或离线，暂停踢球建议");
+        if(!loading)Txt("Status").Text=(status==""?"":status+"  ·  ")+(ok?record.Model()+"  ·  当地 "+now.ToString("HH:mm")+"  ·  降水为随后一小时  ·  点日期看推荐，点整点查开球":"预报已过期或离线，暂停踢球建议");
         Txt("Status").Foreground=ColorKit.B(ok?"9CC0B8":"FFCA7F");
         Btn("PrevHours").IsEnabled=first>0;Btn("NextHours").IsEnabled=first<Forecast.LastStart;
         Btn("DayLabel").Content=DayName(first/24)+" "+(first%24).ToString("00")+":00 – "+(first/24!=(first+11)/24?"次日 ":"")+((first+11)%24).ToString("00")+":00";
-        var best=ok?Enumerable.Range(0,5).Select(i=>MatchWindow.Best(record,i,now)).ToArray():new MatchWindow[5];
+        var best=Recommendations(ok,now);
+        if(drawn==best&&drawnFirst==first&&drawnDay==day&&drawnSlot==chosen)return;
         game=chosen>=0&&ok?MatchWindow.Compare(record,chosen):best[day];
         string title=DayName(day)+"  ";
         if(game!=null){
             title+=chosen<0&&game.Rank>=2?(game.Rank==3?"缺少完整预报":"无推荐场次"):(chosen<0?"优选 ":"开球 ")+game.Range;
             title+="   "+game.Reason+"  ·  "+game.Agreement;
-        }else title+=ok?"今日可选时段已结束":"暂无可靠的开球建议";
+        }else title+=ok?"可选时段已结束":"暂无可靠的开球建议";
         Txt("KickTime").Text=title;
         Heading(Get<Image>("Rating"),game==null?"待确认":game.Grade,20,game==null?"AAC5C4":game.Color);
         Txt("Reason").Text=game==null?(ok?"点选明天查看预报":"请刷新天气后再查看"):game.Rank==3?"请稍后刷新":(chosen<0&&game.Rank==2&&game.Reason!="雷暴风险"?game.Range.Substring(0,5)+"  ":"")+game.Detail;
         Txt("Reason").ToolTip=Txt("Reason").Text;
-        DrawHours();DrawDays(best);
+        UpdateHeart(ok);
+        DrawHours(ok,now);DrawDays(best);
+        drawn=best;drawnFirst=first;drawnDay=day;drawnSlot=chosen;
     }
-    static Border Track(double start,double end,string color,double width){
-        var g=new Grid{Width=width,Height=5,VerticalAlignment=VerticalAlignment.Center};
+    Border Track(int index,Grid row,double start,double end,string color){
+        var g=new Grid{Height=5,VerticalAlignment=VerticalAlignment.Center};
         g.Children.Add(new Border{Background=ColorKit.B("234440"),CornerRadius=new CornerRadius(3)});
-        if(end>start)g.Children.Add(new Border{HorizontalAlignment=HorizontalAlignment.Left,Background=ColorKit.Blend("36C7BB",color,0),Width=(end-start)*width,Margin=new Thickness(start*width,0,0,0),CornerRadius=new CornerRadius(3)});
+        var bar=new Border{HorizontalAlignment=HorizontalAlignment.Left,Background=ColorKit.Blend("36C7BB",color,0),CornerRadius=new CornerRadius(3)};
+        if(end>start)g.Children.Add(bar);
+        // Keep the buttons and their event handlers intact while resizing.
+        resizeRows[index]=pageWidth=>{
+            row.Width=Math.Max(615,pageWidth-42);
+            g.Width=Math.Max(128,row.Width-490);
+            bar.Width=(end-start)*g.Width;bar.Margin=new Thickness(start*g.Width,0,0,0);
+        };
+        resizeRows[index](ActualWidth);
         return new Border{Child=g,VerticalAlignment=VerticalAlignment.Center};
     }
     static TextBlock Cell(string label,double height,string color="E1FAF4",double size=12,bool bold=false){
         var t=Text(label,size,color,bold);t.Height=height;t.TextAlignment=TextAlignment.Center;return t;
     }
-    void DrawHours(){
+    void DrawHours(bool fresh,DateTime now){
         var target=Get<UniformGrid>("Hours");target.Children.Clear();var h=data.hourly;
         var labels=Get<StackPanel>("HourLabels");labels.Children.Clear();
         labels.Children.Add(Cell("时间",20,"A0BFB7"));labels.Children.Add(Cell("",23));
@@ -270,13 +338,15 @@ internal sealed class WeatherPage : Grid {
         labels.Children.Add(Cell("体感",17,"A0BFB7"));labels.Children.Add(Cell("风力",18,"A0BFB7"));
         labels.Children.Add(Cell("降水",17,"88CBE3"));labels.Children.Add(Cell("毫米",17,"88CBE3"));
         linePlot.Set(h.temperature_2m.Skip(first).Take(12).ToArray());
+        DateTime date=data.Stamp().Date;
         for(int k=0;k<12;k++){
             int i=first+k;
             string time=h.time[i].Substring(11);
-            string prob=Num(h.precipitation_probability[i],"%");
-            string rain=h.precipitation[i].HasValue?h.precipitation[i].Value.ToString("0.##"):"—";
+            double? chance=h.Chance(i),mm=h.Rain(i);
+            string prob=Num(chance,"%");
+            string rain=mm.HasValue?mm.Value.ToString("0.##",CultureInfo.InvariantCulture):"—";
             string cond=WeatherService.Condition(h.weather_code[i]);
-            bool eligible=Fresh()&&data.Stamp().Date.AddHours(i)>=data.LocalNow()&&i%24<=21;
+            bool eligible=fresh&&date.AddHours(i)>=now&&i%24<=21;
             string wind=WeatherService.Wind(h.wind_speed_10m[i],h.wind_direction_10m[i],true);
             bool active=i==chosen;
             var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
@@ -288,12 +358,12 @@ internal sealed class WeatherPage : Grid {
             stack.Children.Add(Cell("",18));stack.Children.Add(Cell(Num(h.temperature_2m[i],"°"),18,"F0FFFC",13,true));
             stack.Children.Add(Cell(Num(h.apparent_temperature[i],"°"),17,"B0CCC3"));
             stack.Children.Add(Cell(wind,18,h.wind_speed_10m[i]>=6?"FFD080":"D2EFE4",11));
-            bool likely=h.precipitation_probability[i]>=60;
+            bool likely=chance>=60;
             stack.Children.Add(Cell(prob,17,likely?"8BDAFF":"9CCADB",12,likely||!GoldSkin.Enabled));
-            stack.Children.Add(Cell(rain,17,h.precipitation[i]>0?"C5EDFF":"748F91",11));
+            stack.Children.Add(Cell(rain,17,mm>0?"C5EDFF":"748F91",11));
             var button=new Button{Content=stack,Padding=new Thickness(0),Cursor=eligible?Cursors.Hand:Cursors.Arrow,Background=ColorKit.B(active?"2434FFAA":"00000000")};
             System.Windows.Automation.AutomationProperties.SetAutomationId(button,"Hour"+k);
-            System.Windows.Automation.AutomationProperties.SetName(button,time+" "+cond);
+            System.Windows.Automation.AutomationProperties.SetName(button,time+" "+cond+"，随后一小时降水 "+prob+"，"+rain+" 毫米");
             if(eligible)button.Click+=(s,e)=>{chosen=chosen==i?-1:i;day=i/24;Render();};
             target.Children.Add(button);
         }
@@ -303,11 +373,11 @@ internal sealed class WeatherPage : Grid {
         double lo=d.temperature_2m_min.Min().Value-1,hi=d.temperature_2m_max.Max().Value+1;
         for(int k=0;k<5;k++){
             int i=k;var m=best[i];
-            var grid=new Grid{Width=Math.Max(615,ActualWidth-42)};
+            var grid=new Grid();
             foreach(int w in new[]{65,35,71,45,0,45,86,118})grid.ColumnDefinitions.Add(new ColumnDefinition{Width=w==0?new GridLength(1,GridUnitType.Star):new GridLength(w)});
             double a=d.temperature_2m_min[i].Value,b=d.temperature_2m_max[i].Value;
             var items=new FrameworkElement[]{Text(DayName(i),13,"F0FFF9",day==i),Sky(d.weather_code[i],false,22),Text(WeatherService.Condition(d.weather_code[i]),13),
-              Text(Num(a,"°"),13),Track((a-lo)/(hi-lo),(b-lo)/(hi-lo),"B1FF86",Math.Max(128,grid.Width-490)),Text(Num(b,"°"),13),
+              Text(Num(a,"°"),13),Track(i,grid,(a-lo)/(hi-lo),(b-lo)/(hi-lo),"B1FF86"),Text(Num(b,"°"),13),
               Text(Num(d.precipitation_probability_max[i],"%"),13,"A4EBE4"),Text(m==null?"—":m.Rank>=2?m.Grade:m.Grade+" "+m.Range.Substring(0,5),12,m==null?"809990":m.Color,true)};
             for(int j=0;j<items.Length;j++){Grid.SetColumn(items[j],j);grid.Children.Add(items[j]);}
             var btn=new Button{Content=grid,Padding=new Thickness(0),Background=ColorKit.B(day==i?"1235F9AD":"00000000"),ToolTip=d.time[i]+"  "+(m==null?"":m.Reason+"  "+m.Detail)};
@@ -317,8 +387,38 @@ internal sealed class WeatherPage : Grid {
     void Dismiss(){searchId++;Get<Grid>("Overlay").Visibility=Visibility.Collapsed;}
     void Popup(string title,string info,bool find){
         Txt("PopupTitle").Text=title;Txt("Info").Text=info;Get<StackPanel>("Results").Children.Clear();
+        Get<StackPanel>("HeartGuide").Visibility=Visibility.Collapsed;
         Get<DockPanel>("FindBar").Visibility=find?Visibility.Visible:Visibility.Collapsed;
         Get<Grid>("Overlay").Visibility=Visibility.Visible;Btn("Dismiss").Focus();
+    }
+    void LayoutHeart(double width){
+        // Keep the football strip at its original height, including in the 690px split view.
+        bool wide=width>=920;
+        var button=Btn("Heart");
+        Grid.SetRow(button,wide?0:2);Grid.SetColumn(button,wide?1:0);Grid.SetRowSpan(button,wide?2:1);
+        button.Margin=wide?new Thickness(12,0,16,0):new Thickness(-3,0,0,0);
+        button.Padding=wide?new Thickness(7,3,7,3):new Thickness(2,1,2,1);
+        Get<Border>("HeartDivider").Visibility=wide?Visibility.Visible:Visibility.Collapsed;
+        Get<StackPanel>("HeartLine").Orientation=wide?Orientation.Vertical:Orientation.Horizontal;
+        Txt("HeartLabel").FontSize=wide?14:12;
+        Txt("HeartSummary").Margin=wide?new Thickness(0,4,0,0):new Thickness(8,0,0,0);
+        Txt("Reason").Margin=new Thickness(0,wide?6:0,0,0);
+    }
+    void ShowHeart(){
+        Render();
+        Popup("踢球 · 心血管提示","",false);
+        Get<StackPanel>("HeartGuide").Visibility=Visibility.Visible;
+        UpdateHeart(Fresh());
+    }
+    void UpdateHeart(bool fresh){
+        var advice=HeartAdvice.For(record,game,fresh);
+        var button=Btn("Heart");
+        button.Foreground=ColorKit.B(advice.Color);
+        Txt("HeartSummary").Text=advice.Summary;
+        System.Windows.Automation.AutomationProperties.SetName(button,"心血管提示，"+advice.Summary);
+        if(Get<StackPanel>("HeartGuide").Visibility!=Visibility.Visible)return;
+        string slot=fresh&&game!=null?DayName(day)+"  "+game.Range+"  ·  ":"";
+        Txt("Info").Text=slot+advice.Summary+"\n"+advice.Detail;
     }
     void Cities(){
         Popup("切换城市","常用城市",true);
@@ -343,7 +443,7 @@ internal sealed class WeatherPage : Grid {
         if(data==null){Rules();return;}
         var s=new System.Text.StringBuilder();
         s.AppendLine(record.city.name+"  ·  "+DayName(day)+(game==null?"":"  "+game.Range+"  踢球对照"));
-        s.AppendLine(Fresh()?"逐小时表采用 "+record.Model()+"，以下为各家独立预报。":"历史缓存，仅供查看。");
+        s.AppendLine(Fresh()?"逐时采用 "+record.Model()+"，降水为随后一小时。":"历史缓存，仅供查看。");
         for(int j=0;j<3;j++){
             var d=record.sources[j];
             s.Append("\n"+WeatherService.Labels[j]+"    ");
@@ -355,21 +455,23 @@ internal sealed class WeatherPage : Grid {
             s.AppendLine(m.Grade+"  ·  "+m.Reason+"  ·  "+WeatherService.Wind(d.hourly.wind_speed_10m[i],d.hourly.wind_direction_10m[i],false));
             if(m.Detail!="")s.AppendLine(m.Detail);
         }
-        s.Append("\n数据由 Open-Meteo 提供。三家均评估同一时段，分歧时采用较谨慎的判断。");
+        s.Append("\n三种模式均来自 Open-Meteo，分歧时从严判断。");
         Popup("预报对照",s.ToString(),false);
         var b=new Button{Content="查看踢球判断依据"};b.Click+=(a,e)=>Rules();Get<StackPanel>("Results").Children.Add(b);
     }
     void Rules(){
         Popup("露天踢球  ·  90 分钟",
-        "每天 06–21 时整点开球，比较尚未开始的场次。以覆盖全场的两小时预报评估，降水概率取最高小时值，优先白天。\n\n"+
+        "推荐每天 06–21 时整点开球。逐时降水指随后一小时，90 分钟场次取覆盖全场的两小时最高值。\n\n"+
         "不建议   雷暴、雨雪结冰风险、雾、降水概率 ≥70%、小时降水 ≥1 mm、阵风 ≥14 m/s、风速 ≥10 m/s 或体感 ≤−5°、≥32°。\n"+
-        "一般   有降水、概率 ≥35%、阵风 ≥9 m/s、风速 ≥6 m/s 或体感低于 5°、达到 27°。其余为适合。\n\n"+
+        "一般   有降水、概率 ≥35%、阵风 ≥9 m/s、风速 ≥6 m/s 或体感低于 5°、达到 27°。赛前 3 小时预计累计降水 ≥1 mm 也会提示湿滑。\n\n"+
+        "至少两种完整预报才推荐。单一模式的明显风险仍会提示。\n\n"+
         "仅作选时参考。预报无法判断积水、草皮与照明，请核对现场和当地预警。听到雷声立即停踢并进入安全建筑。\n\n"+
         "天气  Open-Meteo    城市  GeoNames    图标  Tabler",false);
     }
     protected override void OnRenderSizeChanged(SizeChangedInfo info){
         base.OnRenderSizeChanged(info);
-        if(ui!=null&&data!=null&&info.WidthChanged&&IsVisible)DrawDays(Fresh()?Enumerable.Range(0,5).Select(i=>MatchWindow.Best(record,i,data.LocalNow())).ToArray():new MatchWindow[5]);
+        if(info.WidthChanged&&(info.PreviousSize.Width>=920)!=(info.NewSize.Width>=920))LayoutHeart(info.NewSize.Width);
+        if(info.WidthChanged)foreach(var resize in resizeRows)if(resize!=null)resize(info.NewSize.Width);
     }
 }
 internal sealed class ThermalLine:FrameworkElement {

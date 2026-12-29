@@ -43,7 +43,7 @@ internal sealed class RetryBars:FrameworkElement {
             var ink=ColorKit.B(prev?(matrix?"ABCAD4":"ADBFF1"):(matrix?"72F7CB":"6DE7F7"));
             if(active)dc.DrawRoundedRectangle(ColorKit.B("2058F3CE"),null,new Rect(x-step*.47,0,step*.94,h),4,4);
             if(b.Rounds==0){
-                if(b.Requests>0||b.Attempts>0)dc.DrawRoundedRectangle(ink,null,new Rect(x-bw/2,baseY-1,bw,2),1,1);
+                if(b.Requests>0||b.Attempts>0||b.Fallbacks>0)dc.DrawRoundedRectangle(ink,null,new Rect(x-bw/2,baseY-1,bw,2),1,1);
                 else dc.DrawEllipse(ColorKit.B("68849398"),null,new Point(x,baseY),1.5,1.5);
                 continue;
             }
@@ -64,7 +64,12 @@ public partial class PanelWindow {
     RetryBars bars;
     static readonly string[] PeriodKeys={"Hour1","Hour6","Hour24","Week"};
     static readonly int[] Hours={1,6,24,168};
-    const string Rules="同会话连续递增的重试编号合为一轮。编号重置、回退 HTTP 后或间隔超过 2 分钟另计。按首条记录归入时段，尝试次数逐条统计。";
+    const string Rules="同会话连续递增的重试合为一轮。编号重置、回退 HTTP 后或相隔超过 2 分钟另计。\n按首条重试的时间与证据归类。传输含超时，不能单独证明本机故障。旧记录缺少证据时归入未明。";
+    static string Reasons(ReconnectCounts c){
+        return "传输 "+c.TransportRounds+" 轮（含超时 "+c.TimeoutRounds+"）  ·  HTTP "+c.ServiceRounds+" 轮  ·  未明 "+c.UnknownRounds+" 轮"+
+            "\n401 认证 "+c.AuthRounds+"  ·  403 拒绝 "+c.ForbiddenRounds+"  ·  429 限流 "+c.LimitedRounds+
+            "\n5xx 服务或网关 "+c.ServerRounds+"  ·  其他 HTTP "+c.OtherHttpRounds+"  ·  回退 "+c.Fallbacks+" 次";
+    }
     void HookTrends(){
         shownMinute=-1;
         bars=new RetryBars();
@@ -77,7 +82,7 @@ public partial class PanelWindow {
             int range=Hours[i];
             Click(PeriodKeys[i],()=>{period=range;RefreshTrends();});
         }
-        host.MouseMove+=(s,e)=>HighlightBin(bars.Nearest(e.GetPosition(bars).X));
+        host.MouseMove+=(s,e)=>{int index=bars.Nearest(e.GetPosition(bars).X);if(index!=bars.Hover)HighlightBin(index);};
         host.MouseLeave+=(s,e)=>HighlightBin(-1);
         host.GotKeyboardFocus+=(s,e)=>{if(trend!=null)HighlightBin(trend.Bars.Length-1);};
         host.LostKeyboardFocus+=(s,e)=>HighlightBin(-1);
@@ -117,8 +122,13 @@ public partial class PanelWindow {
                 hint+="上次重试 "+StampTime(trend.LastRetry)+"    此后 "+trend.RequestsSince+" 条请求记录";
             else hint+=trend.Total.Requests>0?"该时段 "+trend.Total.Requests+" 条请求记录，未见重试":"该时段未见请求或重试";
         }
-        Txt("TrendHint",hint);Get<TextBlock>("TrendHint").ToolTip=hint+"\n短线表示有记录但没有新一轮重连，圆点表示未见请求或重试。";
-        System.Windows.Automation.AutomationProperties.SetName(Get<Grid>("TrendBars"),hint);
+        var counts=n>=0?trend.Bars[n]:trend.Total;
+        string detail=hint+"\n"+Reasons(counts);
+        if(counts.Rounds>0&&(n>=0||trend.Full&&error==""&&trendWarning==""))
+            hint+="    传输 "+counts.TransportRounds+"  ·  HTTP "+counts.ServiceRounds+"  ·  未明 "+counts.UnknownRounds;
+        Txt("TrendHint",hint);Get<TextBlock>("TrendHint").ToolTip=detail+"\n短线表示有记录但没有新一轮重连，圆点表示未见请求、重试或回退。";
+        Get<Grid>("TrendBars").ToolTip=detail;
+        System.Windows.Automation.AutomationProperties.SetName(Get<Grid>("TrendBars"),detail);
     }
     static string StampTime(DateTime t){
         return t.ToLocalTime().ToString(t.ToLocalTime().Date==DateTime.Today?"HH:mm:ss":"MM-dd HH:mm");
@@ -139,7 +149,7 @@ public partial class PanelWindow {
         Txt("Retries",day.Total.Rounds+" 轮");
         Get<TextBlock>("Retries").FontSize=day.Total.Rounds>=100?17:21;
         Txt("RetryAt",day.Total.Attempts+" 次尝试");
-        Btn("TrendShortcut").ToolTip="打开 24 小时重连趋势"+(day.LastRetry==DateTime.MinValue?"":" · 上次重试 "+StampTime(day.LastRetry))+"\n"+Rules;
+        Btn("TrendShortcut").ToolTip="打开 24 小时重连趋势"+(day.LastRetry==DateTime.MinValue?"":" · 上次重试 "+StampTime(day.LastRetry))+"\n"+Reasons(day.Total)+"\n"+Rules;
         trend=period==24?day:currentSeries.Read(now,period,key);
         var t=trend;
         string accent=matrix?"72F4C3":"6AD9FF";
@@ -150,6 +160,9 @@ public partial class PanelWindow {
             b.Foreground=ColorKit.B(chosen?accent:matrix?"9DBFB6":"A6BBDA");
         }
         Txt("RoundCount",t.Total.Rounds+" 轮重连");
+        Get<TextBlock>("RoundCount").ToolTip=Reasons(t.Total)+"\n"+Rules;
+        Get<TextBlock>("EarlyCount").ToolTip=Reasons(t.Earlier);
+        Get<TextBlock>("LateCount").ToolTip=Reasons(t.Later);
         Txt("RoundFrequency",t.Total.Attempts+" 次尝试   ·   "+(t.Full?t.Frequency+" 轮/小时":"部分记录"));
         Txt("RateChange",error!=""?"日志中断":t.Comparison);
         Get<TextBlock>("RateChange").Foreground=ColorKit.B(error!=""||!t.Comparable||Math.Abs(t.Change)<.005?"A0B7BF":t.Change<0?accent:"FFC070");
@@ -166,11 +179,12 @@ public partial class PanelWindow {
         HighlightBin(bars.IsMouseOver?bars.Nearest(Mouse.GetPosition(bars).X):-1);
     }
     internal static string ExportRows(ReconnectSummary t){
-        var s=new StringBuilder("开始时间,结束时间,重连轮数,重试次数,请求记录数,每百请求重连轮数,记录覆盖\r\n");
+        var s=new StringBuilder("开始时间,结束时间,重连轮数,重试次数,请求记录数,每百请求重连轮数,记录覆盖,传输轮数,其中超时轮数,HTTP轮数,其中401轮数,其中403轮数,其中429轮数,其中5xx轮数,其他HTTP轮数,原因未明轮数,回退HTTP次数\r\n");
         for(int i=0;i<t.Bars.Length;i++){
             var b=t.Bars[i];
-            s.AppendLine(String.Format(CultureInfo.InvariantCulture,"{0:yyyy-MM-dd HH:mm:ss zzz},{1:yyyy-MM-dd HH:mm:ss zzz},{2},{3},{4},{5},{6}",
-                t.Edge(i).ToLocalTime(),t.Edge(i+1).ToLocalTime(),b.Rounds,b.Attempts,b.Requests,b.Requests==0?"":b.PerHundred.ToString("0.##",CultureInfo.InvariantCulture),t.Edge(i)<t.Since?"不完整":"在记录范围内"));
+            s.AppendLine(String.Format(CultureInfo.InvariantCulture,"{0:yyyy-MM-dd HH:mm:ss zzz},{1:yyyy-MM-dd HH:mm:ss zzz},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16}",
+                t.Edge(i).ToLocalTime(),t.Edge(i+1).ToLocalTime(),b.Rounds,b.Attempts,b.Requests,b.Requests==0?"":b.PerHundred.ToString("0.##",CultureInfo.InvariantCulture),t.Edge(i)<t.Since?"不完整":"在记录范围内",
+                b.TransportRounds,b.TimeoutRounds,b.ServiceRounds,b.AuthRounds,b.ForbiddenRounds,b.LimitedRounds,b.ServerRounds,b.OtherHttpRounds,b.UnknownRounds,b.Fallbacks));
         }
         return s.ToString();
     }
@@ -180,7 +194,8 @@ public partial class PanelWindow {
         var dialog=new Microsoft.Win32.SaveFileDialog{FileName="Codex Pulse 重连趋势 "+snapshot.To.ToLocalTime().ToString("yyyyMMdd-HHmmss")+".csv",Filter="CSV 文件|*.csv",DefaultExt=".csv",AddExtension=true,OverwritePrompt=true};
         if(dialog.ShowDialog(this)!=true)return;
         try{
-            if(String.Equals(dialog.FileName,System.IO.Path.Combine(System.IO.Path.GetDirectoryName(prefs),"reconnect-v1.csv"),StringComparison.OrdinalIgnoreCase))
+            string archive=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(prefs),"reconnect-v1.csv");
+            if(String.Equals(dialog.FileName,archive,StringComparison.OrdinalIgnoreCase)||String.Equals(dialog.FileName,archive+".v1.bak",StringComparison.OrdinalIgnoreCase))
                 throw new IOException("不能覆盖监测记录文件。");
             File.WriteAllText(dialog.FileName,ExportRows(snapshot),new UTF8Encoding(true));
             Txt("TrendHint","已导出到 "+dialog.FileName);

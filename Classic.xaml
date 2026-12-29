@@ -89,8 +89,8 @@
 <DockPanel Grid.Row="3" Margin="13,5,14,1">
  <Button Name="Scope" DockPanel.Dock="Right" VerticalAlignment="Center" Padding="9,4" ToolTip="切换全部会话或指定会话"/>
  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
- <Button Name="Summary" Style="{StaticResource tab}" Content="链路诊断"/>
  <Button Name="TrendTab" Style="{StaticResource tab}" Content="重连趋势"/>
+ <Button Name="Summary" Style="{StaticResource tab}" Content="链路诊断"/>
  <Button Name="History" Style="{StaticResource tab}" Content="事件回放"/>
  <Button Name="Stats" Style="{StaticResource tab}" Content="性能统计"/>
  </StackPanel>

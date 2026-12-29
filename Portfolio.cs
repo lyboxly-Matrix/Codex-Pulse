@@ -19,6 +19,7 @@ internal sealed class PortfolioPage:Grid {
     Grid ui;
     readonly DispatcherTimer timer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(5)};
     StockBook book;
+    StockBook pendingReduction;
     readonly Dictionary<string,Ticker> quotes=new Dictionary<string,Ticker>();
     DateTime next=DateTime.MinValue,renderDate=DateTime.MinValue;
     bool round,hidden,busy,failed,descending,lastSession;
@@ -85,7 +86,7 @@ internal sealed class PortfolioPage:Grid {
         Click("Basis",()=>{round=!round;Render();});
         Click("Help",()=>Info("持仓与报价",
             "今涨跌上行是相对昨收的涨跌幅，下行是每股或每份的涨跌额。今日盈亏仅估算当前持仓，按昨日股数和已知当日成交净额计算，未计入已清仓品种。非当日报价或数据不足时显示横线。\n\n"+
-            "持仓来自本机复盘或资金股份完整导出。打开本页后会跟踪该文件，成交后需要用新版文件覆盖原路径。文件时间不代表成交确认时间。\n\n"+
+            "持仓来自本机复盘或完整导出。成交后请覆盖原文件。缺少业务日期时不估算今日盈亏。来源异常时暂停估值，仅保留上次持仓快照。\n\n"+
             "沪深报价来自腾讯行情，查询只发送证券代码。按北京时间在交易时段每 15 秒尝试更新，其他时间降频。报价可能延迟，不能用作下单依据。\n\n"+
             "券商口径以导出浮盈亏加上之后的市值变动估算。本轮口径以市值加本轮买卖、税费、红利等净现金流计算，收益率分母为累计买入支出。实际交割以券商为准。\n\n"+
             "持有天数按本轮首次买入至今天的自然日差计算。缺少历史时显示横线。点击列名排序，点持仓行看明细。F8 返回监控。"));
@@ -122,14 +123,20 @@ internal sealed class PortfolioPage:Grid {
         var dialog=new Microsoft.Win32.OpenFileDialog{Title="选择复盘或完整资金股份表",Filter="本地持仓文件|*.html;*.htm;*.txt;*.csv"};
         if(dialog.ShowDialog(Window.GetWindow(this))!=true)return;
         try{
-            var fresh=StockBook.Read(dialog.FileName,book);
+            var fresh=StockBook.Read(dialog.FileName,book!=null&&String.Equals(dialog.FileName,book.FileName,StringComparison.OrdinalIgnoreCase)?book:null);
             if(MessageBox.Show(Window.GetWindow(this),"识别到 "+fresh.Items.Count+" 只证券。使用此文件并跟踪后续更改？\n仅证券代码用于查询腾讯行情。","切换持仓来源",MessageBoxButton.OKCancel,MessageBoxImage.Question)!=MessageBoxResult.OK)return;
             Replace(fresh);Render();Poll(true);
         }catch(Exception ex){Info("未切换持仓来源",(ex is InvalidDataException?ex.Message:"无法读取或保存该文件。")+" 请核对完整持仓表。");}
     }
     void Replace(StockBook fresh){
-        fresh.Save();book=fresh;quotes.Clear();next=DateTime.MinValue;warning=error="";failed=false;
+        fresh.Save();book=fresh;pendingReduction=null;quotes.Clear();next=DateTime.MinValue;warning=error="";failed=false;
+        CloseInfo();
         if(!book.Items.Any(p=>p.Flow.HasValue))round=false;
+    }
+    void Freeze(string reason){
+        if(warning==reason&&quotes.Count==0&&renderDate==StockBook.ChinaNow().Date)return;
+        quotes.Clear();next=DateTime.MinValue;warning=reason;failed=false;error="";
+        CloseInfo();Render();
     }
     static bool InSession(DateTime t){
         if(t.DayOfWeek==DayOfWeek.Saturday||t.DayOfWeek==DayOfWeek.Sunday)return false;
@@ -144,15 +151,25 @@ internal sealed class PortfolioPage:Grid {
             string before=warning;
             try{
                 var f=new FileInfo(book.FileName);
-                if(!f.Exists)warning="源文件不可用，保留快照";
-                else if(f.LastWriteTimeUtc.Ticks>book.Revision){
-                    if((DateTime.UtcNow-f.LastWriteTimeUtc).TotalSeconds>=2){
-                        var candidate=await Task.Run(()=>StockBook.Read(book.FileName,book));
-                        if(String.CompareOrdinal(candidate.AsOf,book.AsOf)<0)warning="文件日期更早，已保留原快照";
-                        else {Replace(candidate);Render();}
+                if(!f.Exists){Freeze("源文件不可用");return;}
+                if(f.LastWriteTimeUtc.Ticks<book.Revision){Freeze("文件版本较早");return;}
+                if(!book.SameSource(f)){
+                    if((DateTime.UtcNow-f.LastWriteTimeUtc).TotalSeconds<2){Freeze("等待文件写入完成");return;}
+                    var currentBook=book;
+                    var candidate=await Task.Run(()=>StockBook.Read(currentBook.FileName,currentBook));
+                    if(currentBook!=book)return;
+                    if(candidate.OlderThan(book)){Freeze("业务日期较早");return;}
+                    // A valid prefix of a partly written file can look like a smaller portfolio.
+                    // Check again at the next poll before committing a reduction, including zero.
+                    f.Refresh();
+                    if(!candidate.SameSource(f)){Freeze("等待文件写入完成");return;}
+                    if(candidate.Items.Count<book.Items.Count&&(pendingReduction==null||!pendingReduction.SameSource(f))){
+                        pendingReduction=candidate;Freeze("正在复核持仓减少");return;
                     }
-                }else warning=f.LastWriteTimeUtc.Ticks<book.Revision?"源文件版本较旧，已保留快照":"";
-            }catch{warning="源文件核对失败，保留原持仓";}
+                    Replace(candidate);Render();
+                }else{pendingReduction=null;warning="";}
+            }catch{Freeze("来源核对失败");return;}
+            if(book.Items.Count==0){if(before!=warning)Render();return;}
             if(!force&&DateTime.UtcNow<next&&(!InSession(now)||lastSession)){
                 if(renderDate!=now.Date||before!=warning)Render();
                 else Foot(now);
@@ -164,6 +181,7 @@ internal sealed class PortfolioPage:Grid {
             try{
                 var received=await Ticker.Query(current);
                 if(current!=book)return;
+                if(!current.SameSource(new FileInfo(current.FileName))){Freeze("持仓来源已变化");return;}
                 int accepted=0;
                 DateTime minDate=DateTime.ParseExact(book.AsOf.Substring(0,10),"yyyy-MM-dd",fmt);
                 foreach(var item in received){
@@ -178,7 +196,7 @@ internal sealed class PortfolioPage:Grid {
             if(IsVisible)Render();
         }finally{
             busy=false;Btn("Update").Content="刷新行情";
-            Btn("Update").IsEnabled=!hidden&&book!=null;Btn("PickFile").IsEnabled=!hidden;
+            Btn("Update").IsEnabled=!hidden&&book!=null&&book.Items.Count>0;Btn("PickFile").IsEnabled=!hidden;
         }
     }
     void Foot(DateTime now){
@@ -190,9 +208,9 @@ internal sealed class PortfolioPage:Grid {
             delayed=(now-min).TotalMinutes>5;
             q+="   "+min.ToString("MM/dd HH:mm:ss")+(min==max?"":" – "+max.ToString(min.Date==max.Date?"HH:mm:ss":"MM/dd HH:mm:ss"));
         }
-        Txt("QuoteTime").Text=(failed?error+"  ·  ":"")+"腾讯行情  ·  "+q+(delayed?"  ·  非即时":"")+"  ·  "+(InSession(now)?"盘中轮询":"盘外降频");
-        Txt("QuoteTime").Foreground=ColorKit.B(failed||delayed?"EDC080":"A5D8CB");
-        Txt("SourceTime").Text="持仓  ·  "+book.AsOf+"  "+book.Kind+"    "+(warning==""?"仅跟踪本地文件，成交后请更新来源":warning);
+        Txt("QuoteTime").Text=warning!=""?"估值暂停  ·  仅显示上次持仓快照":(failed?error+"  ·  ":"")+"腾讯行情  ·  "+q+(delayed?"  ·  非即时":"")+"  ·  "+(InSession(now)?"盘中轮询":"盘外降频");
+        Txt("QuoteTime").Foreground=ColorKit.B(failed||delayed||warning!=""?"EDC080":"A5D8CB");
+        Txt("SourceTime").Text="持仓  ·  "+book.AsOf+"  "+book.Kind+"    "+(warning!=""?warning:book.BusinessDate==null?"未标业务日期，今日盈亏暂缺":"仅跟踪本地文件，成交后请更新来源");
         Txt("SourceTime").Foreground=ColorKit.B(warning!=""?"FFCB83":"96B6AE");
     }
     void Columns(){
@@ -211,7 +229,7 @@ internal sealed class PortfolioPage:Grid {
     }
     void Render(){
         var list=Get<StackPanel>("Entries");list.Children.Clear();
-        bool visible=book!=null&&!hidden;
+        bool visible=book!=null&&!hidden&&book.Items.Count>0;
         foreach(var n in new[]{"Columns","ListScroll","SummaryPanel"})Get<FrameworkElement>(n).Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         Get<StackPanel>("Empty").Visibility=visible?Visibility.Collapsed:Visibility.Visible;
         Btn("Privacy").Content=hidden?"显示":"隐藏";Btn("Update").IsEnabled=visible&&!busy;
@@ -220,7 +238,10 @@ internal sealed class PortfolioPage:Grid {
         Btn("Basis").Content=round?"本轮口径 ⇄":"券商口径 ⇄";
         if(!visible){
             foreach(var n in new[]{"QuoteTime","SourceTime","Value","Return","Profit","Count","Longest","Today"}){Txt(n).Text="";Txt(n).ToolTip=null;}
-            Txt("EmptyText").Text=hidden?"持仓已隐藏":warning!=""?warning:"关联本机复盘或完整资金股份表";
+            Txt("EmptyText").Text=hidden?"持仓已隐藏":warning!=""?warning:book!=null?"当前空仓  ·  继续跟踪来源文件":"关联本机复盘或完整资金股份表";
+            if(book!=null&&!hidden){
+                renderDate=StockBook.ChinaNow().Date;Txt("SourceTime").Text="上次核实  ·  "+book.AsOf+"  "+book.Kind+"  ·  空仓";
+            }
             Btn("Open").Content=hidden?"显示持仓":"选择持仓来源";return;
         }
         var now=StockBook.ChinaNow();renderDate=now.Date;

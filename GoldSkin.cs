@@ -57,16 +57,20 @@ internal static class GoldSkin {
         {"FFDE9A","AFE6FF"},{"FFF1C9","D6F4FF"},{"F2EDE3","CAE8FF"},{"918B81","89A9C6"},{"D6CDBE","95D7FF"}
     };
     public static string Map(string hex){
-        if(!Enabled&&ColorKit.Matrix)return hex;
+        if(!Enabled&&ColorKit.Matrix&&!MaterialSkin.Active&&!StudioSkin.Active)return hex;
         string tone;
         int offset=hex.Length==8?2:0;
-        if(!tones.TryGetValue(hex.Substring(offset),out tone))return hex;
+        string rgb=hex.Substring(offset);
+        tones.TryGetValue(rgb,out tone);
+        if(StudioSkin.Active)return hex.Substring(0,offset)+StudioSkin.Map(rgb,tone);
+        if(MaterialSkin.Active)return hex.Substring(0,offset)+MaterialSkin.Map(rgb,tone);
+        if(tone==null)return hex;
         if(!Enabled&&!ice.TryGetValue(tone,out tone))return hex;
         return hex.Substring(0,offset)+tone;
     }
     public static Grid Load(string file){
         using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream(file)){
-            if(!Enabled&&ColorKit.Matrix)return (Grid)XamlReader.Load(s);
+            if(!Enabled&&ColorKit.Matrix&&!MaterialSkin.Active&&!StudioSkin.Active)return (Grid)XamlReader.Load(s);
             using(var reader=new StreamReader(s)){
                 string xml=Regex.Replace(reader.ReadToEnd(),@"#([A-Fa-f0-9]{6}(?:[A-Fa-f0-9]{2})?)\b",m=>"#"+Map(m.Groups[1].Value));
                 return (Grid)XamlReader.Parse(xml);
@@ -160,6 +164,7 @@ internal static class GoldSkin {
         ((TextBlock)root.FindName("ThemeText")).Text="黑金";
     }
     public static void Trim(Grid ui,string panel,string action){
+        if(MaterialSkin.Active){MaterialSkin.Trim(ui,panel,action);return;}
         if(!Enabled)return;
         if(panel!=null){
             var body=(Border)ui.FindName(panel);
@@ -195,11 +200,14 @@ internal static class GoldSkin {
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool DestroyIcon(IntPtr handle);
     public static System.Drawing.Icon AppIcon(){
+        var ink=MaterialSkin.Active?MaterialSkin.Highlight:Color.FromRgb(255,226,152);
+        var back=MaterialSkin.Active?MaterialSkin.CaptionBase:Colors.Black;
         using(var bmp=new System.Drawing.Bitmap(64,64))
         using(var g=System.Drawing.Graphics.FromImage(bmp))
-        using(var pen=new System.Drawing.Pen(System.Drawing.Color.FromArgb(255,226,152),4)){
+        using(var fill=new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(back.R,back.G,back.B)))
+        using(var pen=new System.Drawing.Pen(System.Drawing.Color.FromArgb(ink.R,ink.G,ink.B),4)){
             g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.FillEllipse(System.Drawing.Brushes.Black,3,3,58,58);
+            g.FillEllipse(fill,3,3,58,58);
             g.DrawEllipse(pen,5,5,54,54);
             pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;
             g.DrawBeziers(pen,new[]{new System.Drawing.Point(3,34),new System.Drawing.Point(16,35),new System.Drawing.Point(24,3),

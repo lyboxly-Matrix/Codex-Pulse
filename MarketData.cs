@@ -232,17 +232,26 @@ internal sealed class MarketFeed {
         var previous=minutes.LastOrDefault();
         var ticks=await recent;
         if(index==0)ApplyGold(ticks,await east);
-        else {
-            MinuteFailed=ticks==null;
-            if(ticks!=null)minutes=ticks;
-        }
+        else ApplyBars(ticks,false);
         if(history==null&&!MinuteFailed&&(previous==null||Session(minutes.Last().At)!=Session(previous.At)))history=TryFetch(true);
         if(history!=null){
             var bars=await history;
-            HistoryFailed=bars==null;
-            if(bars!=null){daily=bars;historyDue=Beijing.AddMinutes(30);}
-            else historyDue=Beijing.AddMinutes(3);
+            ApplyBars(bars,true);
+            historyDue=Beijing.AddMinutes(HistoryFailed?3:30);
         }
+    }
+    // A delayed response can carry a perfectly valid but older set of bars.
+    // Reject that snapshot in full, including its old close and partial history.
+    internal void ApplyBars(MarketPoint[] bars,bool dayBars){
+        var current=dayBars?daily:minutes;
+        bool failed=bars==null||bars.Length==0||(current.Length>0&&bars.Last().At<current.Last().At);
+        if(dayBars)HistoryFailed=failed;else MinuteFailed=failed;
+        if(failed)return;
+        if(current.Length>0&&bars[0].At>current[0].At&&bars.Length<310){
+            var kept=current.TakeWhile(p=>p.At<bars[0].At).ToArray();
+            bars=kept.Skip(Math.Max(0,kept.Length+bars.Length-310)).Concat(bars).ToArray();
+        }
+        if(dayBars)daily=bars;else minutes=bars;
     }
     internal void ApplyGold(MarketPoint[] sge,MarketPoint[] east){
         // Both feeds have sorted, validated Beijing minute labels. Compare their

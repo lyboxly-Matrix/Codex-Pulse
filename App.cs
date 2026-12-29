@@ -20,19 +20,28 @@ using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("Codex Pulse")]
 [assembly:AssemblyDescription("Codex 网络监视器、天气、万年历、持仓与市场行情")]
-[assembly:AssemblyVersion("1.13.2.0")]
+[assembly:AssemblyVersion("1.17.0.0")]
 namespace Pulse {
 internal static class Program {
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [STAThread] static int Main(){
         SetProcessDPIAware();
         bool owner;
-        using(var mutex=new Mutex(true,@"Local\CodexPulse_monitor_v1",out owner)){
-            if(!owner){try{EventWaitHandle.OpenExisting(@"Local\CodexPulse_Show_v1").Set();}catch{MessageBox.Show("Codex Pulse 已运行，可在系统托盘中打开。");}return 0;}
+        // Isolated profile launches must not signal the desktop's regular instance.
+        string profile="";
+        try{
+            string data=Paths.Data.TrimEnd('\\','/');
+            string standard=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexPulse");
+            if(!String.Equals(standard,data,StringComparison.OrdinalIgnoreCase))
+                profile="_"+ReconnectBook.Hash(data.ToUpperInvariant());
+        }catch{MessageBox.Show("无法使用指定的数据目录，请检查 CODEX_PULSE_HOME。","Codex Pulse");return 1;}
+        string signal=@"Local\CodexPulse_Show_v1"+profile;
+        using(var mutex=new Mutex(true,@"Local\CodexPulse_monitor_v1"+profile,out owner)){
+            if(!owner){try{using(var existing=EventWaitHandle.OpenExisting(signal))existing.Set();}catch{MessageBox.Show("Codex Pulse 已运行，可在系统托盘中打开。");}return 0;}
             try{
                 var app=new Application();
                 var win=new PanelWindow();
-                using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\CodexPulse_Show_v1")){
+                using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,signal)){
                     var token=ThreadPool.RegisterWaitForSingleObject(show,(o,t)=>win.Dispatcher.BeginInvoke(new Action(win.Reveal)),null,-1,false);
                     int rc=app.Run(win);token.Unregister(null);return rc;
                 }
@@ -52,11 +61,19 @@ public partial class PanelWindow:Window {
     }
     Grid root;
     readonly Journal journal=new Journal();
+    readonly Observation observation;
+    string observationText="";
+    bool awaitingRestart;
+    readonly string[] displayedNodes=new string[8];
+    DateTime nextSummary;
+    int addressChanged;
+    volatile bool changedPath,cancelCheck;
+    void AddressChanged(object sender,EventArgs args){Interlocked.Exchange(ref addressChanged,1);}
     Machine machine;
     Probe probe=new Probe();
     readonly Samples samples=new Samples();
     DateTime nextPing=DateTime.MinValue,blockedUntil=DateTime.MinValue;
-    bool pinging,needsPaint,changedPath;
+    bool pinging,needsPaint;
     int badTests;
     bool Active{
         get{return all.Count>0&&(DateTime.UtcNow-all[all.Count-1].Time).TotalSeconds<90;}
@@ -69,7 +86,7 @@ public partial class PanelWindow:Window {
     List<Hit> recent=new List<Hit>();
     string scope="",error="",action="",status="",note="",prefs;
     DateTime nextProbe=DateTime.MinValue,lastTest=DateTime.MinValue,readAt=DateTime.MinValue;
-    int rev=-1,tab,selected=-1,page,pageSize=5,ticks,running=-1,queued;
+    int rev=-1,tab=3,selected=-1,page,pageSize=5,ticks,running=-1,queued;
     bool still,mini,busy,auto=true,filter,closed,paused,exitPending;
     Forms.NotifyIcon tray;
     System.Drawing.Icon appIcon;
@@ -77,7 +94,6 @@ public partial class PanelWindow:Window {
     readonly Brush[] marker=new Brush[ColorKit.Ink.Length];
     Hit lastHandshake;
     SignalVisual wave,small;
-    enum Skin { Matrix,Gold,Classic }
     Skin skin=Skin.Matrix;
     bool matrix {get{return skin!=Skin.Classic;}}
     MarketsPage markets;
@@ -93,20 +109,25 @@ public partial class PanelWindow:Window {
     public PanelWindow(){
         WindowStartupLocation=WindowStartupLocation.CenterScreen;Title="Codex Pulse";Width=740;Height=Math.Min(698,SystemParameters.WorkArea.Height-12);MinWidth=666;MinHeight=632;
         WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=43,ResizeBorderThickness=new Thickness(6),GlassFrameThickness=new Thickness(0),CornerRadius=new CornerRadius(0),UseAeroCaptionButtons=false});
-        prefs=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexPulse","passive.txt");
+        prefs=System.IO.Path.Combine(Paths.Data,"passive.txt");
         journal.Trends=new ReconnectBook(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(prefs),"reconnect-v1.csv"));
+        observation=new Observation(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(prefs),"observation-v1.txt"));
         auto=!File.Exists(prefs);
         try{if(File.Exists(prefs))auto=File.ReadAllText(prefs)!="passive";}catch{}
         themeFile=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(prefs),"theme.txt");
         try{
             string saved=File.Exists(themeFile)?File.ReadAllText(themeFile).Trim():"matrix";
-            skin=saved=="gold"?Skin.Gold:saved=="classic"?Skin.Classic:Skin.Matrix;
+            skin=Themes.Read(saved);
         }catch{skin=Skin.Matrix;}
         bool startGold=Environment.GetCommandLineArgs().Contains("--gold");
         if(startGold)skin=Skin.Gold;
+        var flags=Environment.GetCommandLineArgs();
+        if(flags.Contains("--prism"))skin=Skin.Prism;
+        if(flags.Contains("--abyss"))skin=Skin.Abyss;
         InitGlass();InitWorkspace();
+        if(StudioSkin.Is(skin))FitStudio(true);
         LoadSkin();
-        if(startGold)SaveTheme();
+        if(startGold||flags.Contains("--prism")||flags.Contains("--abyss"))SaveTheme();
         animation.Tick+=(s,e)=>{SignalVisual tr=mini?small:wave;tr.Phase+=animation.Interval.TotalSeconds*1.18;tr.Paint();};
         Loaded+=(s,e)=>{
             Corners();UpdateIcon();
@@ -120,23 +141,26 @@ public partial class PanelWindow:Window {
             cm.MenuItems.Add("市场行情",(a,b)=>{Reveal();ShowPages(Pages.Markets);});
             cm.MenuItems.Add("深度检测",(a,b)=>{Reveal();ShowPages(Pages.Network);Start(1);});
             cm.MenuItems.Add("退出",(a,b)=>Close());tray.ContextMenu=cm;
-            ShowTab(0);Rate();Loop();
+            try{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged+=AddressChanged;}catch{}
+            ShowTab(tab);Rate();Loop();
         };
         SizeChanged+=(s,e)=>ShowClock();
         StateChanged+=(s,e)=>{
             if(WindowState==WindowState.Minimized)Hide();
             Btn("Zoom").Content=WindowState==WindowState.Maximized?"\uE923":"\uE922";
             root.Margin=WindowState==WindowState.Maximized?new Thickness(SystemParameters.ResizeFrameVerticalBorderWidth+4):new Thickness();
+            if(deck!=null)deck.SyncFrame();
             Rate();
         };
         IsVisibleChanged+=(s,e)=>Rate();Activated+=(s,e)=>Rate();Deactivated+=(s,e)=>Rate();
         Closed+=(s,e)=>{if(popup!=null)popup.IsOpen=false;closed=true;probe.Dispose();animation.Stop();if(tray!=null){tray.Visible=false;tray.Dispose();}if(appIcon!=null)appIcon.Dispose();};
-        Closing+=(s,e)=>{if(running>=2){e.Cancel=true;exitPending=true;Txt("Official","正在完成配置检查，随后自动退出。");}};
+        Closed+=(s,e)=>{try{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=AddressChanged;}catch{}};
+        Closing+=(s,e)=>{if(running>=2){e.Cancel=true;exitPending=true;cancelCheck=true;Txt("Official","正在完成配置检查，随后自动退出。");}};
     }
     void UpdateIcon(){
         using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream(matrix?"Pulse.ico":"Classic.ico"))
         using(var source=new System.Drawing.Icon(s)){
-            var next=GoldSkin.Enabled?GoldSkin.AppIcon():(System.Drawing.Icon)source.Clone();
+            var next=GoldSkin.Enabled||MaterialSkin.Active?GoldSkin.AppIcon():(System.Drawing.Icon)source.Clone();
             var previous=appIcon;appIcon=next;
             if(tray!=null)tray.Icon=appIcon;
             var image=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(next.Handle,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
@@ -146,19 +170,24 @@ public partial class PanelWindow:Window {
     }
     void SyncCaption(){
         CaptionPages();
-        Btn("Theme").ToolTip=skin==Skin.Gold?"切换至经典蓝黑波形":matrix?"切换至黑金仪表":"切换至矩阵数字雨";
-        Btn("Motion").ToolTip=still?"继续动效，监测保持运行":skin==Skin.Gold?"暂停金色波形，监测继续":matrix?"暂停数字雨和光效，监测继续":"暂停波形，监测继续";
+        Btn("Theme").ToolTip="切换主题 · "+Themes.Title(skin);
+        Btn("Motion").ToolTip=still?"继续动效，监测保持运行":skin==Skin.Gold?"暂停金色波形，监测继续":skin==Skin.Matrix?"暂停数字雨和光效，监测继续":"暂停波形，监测继续";
         Get<TextBlock>("Wordmark").FontSize=mini?13:matrix?16:15;
         Btn("Shrink").Content=mini?"\uE8A9":"\uE8A7";
         Btn("Zoom").Content=WindowState==WindowState.Maximized?"\uE923":"\uE922";
         Btn("Motion").Content=still?"\uE768":"\uE769";
         Btn("Motion").Foreground=ColorKit.B(still?(ColorKit.Matrix?"63FF8D":"5FF0CC"):(ColorKit.Matrix?"ACC5B3":"B5C5D9"));
         Btn("Pin").Foreground=ColorKit.B(Topmost?(ColorKit.Matrix?"63FF8D":"5FF0CC"):(ColorKit.Matrix?"ACC5B3":"B5C5D9"));
+        if(MaterialSkin.Active)MaterialSkin.Caption(root,Topmost,still);
+        if(deck!=null)deck.SyncFrame();
     }
-    void SwitchTheme(){
+    void SwitchTheme(Skin next){
+        if(skin==next)return;
         animation.Stop();
         double phase=wave.Phase,tinyPhase=small.Phase;
-        skin=skin==Skin.Matrix?Skin.Gold:skin==Skin.Gold?Skin.Classic:Skin.Matrix;
+        bool wasWide=StudioSkin.Is(skin);
+        skin=next;
+        if(wasWide!=StudioSkin.Is(skin))FitStudio(false);
         LoadSkin();
         wave.Phase=phase;small.Phase=tinyPhase;
         Corners();ApplyGlass();grade=null;
@@ -170,9 +199,13 @@ public partial class PanelWindow:Window {
         catch{Btn("Theme").ToolTip="主题已切换，当前无法保存偏好。";}
     }
     void LoadSkin(){
+        Array.Clear(displayedNodes,0,displayedNodes.Length);
         bool changeMaterial=root!=null;
+        bool overview=deck!=null&&deck.Overview;
         if(popup!=null)popup.IsOpen=false;
         GoldSkin.Enabled=skin==Skin.Gold;
+        MaterialSkin.Select(skin);
+        deck=null;
         ColorKit.Matrix=matrix;
         wave=matrix?(SignalVisual)new Trace():new ClassicTrace();
         small=matrix?(SignalVisual)new Trace{Compact=true}:new ClassicTrace{Compact=true};
@@ -180,6 +213,7 @@ public partial class PanelWindow:Window {
 
         root=GoldSkin.Load(matrix?"Panel.xaml":"Classic.xaml");
         if(GoldSkin.Enabled)GoldSkin.Finish(root);
+        if(MaterialSkin.Active)MaterialSkin.Finish(root);
         FinishFrame();
         Content=root;WindowChrome.SetIsHitTestVisibleInChrome(Get<StackPanel>("Caption"),true);
         if(changeMaterial){
@@ -250,7 +284,7 @@ public partial class PanelWindow:Window {
         Click("Summary",()=>ShowTab(0));Click("History",()=>ShowTab(1));Click("Stats",()=>ShowTab(2));
         Click("Minimize",()=>WindowState=WindowState.Minimized);
         Click("Quit",Close);Click("Zoom",()=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized);
-        Click("Theme",SwitchTheme);
+        Click("Theme",OpenThemes);
         Click("WeatherSwitch",()=>FocusPage(Pages.Weather));
         Click("StockSwitch",()=>FocusPage(Pages.Stocks));
         Click("MarketSwitch",()=>FocusPage(Pages.Markets));
@@ -261,7 +295,9 @@ public partial class PanelWindow:Window {
         Click("Pin",()=>{Topmost=!Topmost;SyncCaption();});
         Click("Shrink",ToggleMini);Click("Follow",()=>{selected=-1;Refresh();});
         Click("Scope",Pick);Click("Copy",Copy);
-        Click("Test",()=>Start(1));Click("Optimize",()=>Start(2));
+        Click("Test",()=>Start(1));Click("Optimize",()=>{
+            if(running==2){cancelCheck=true;action="正在安全取消";Refresh();}else Start(2);
+        });
         var undo=new MenuItem{Header="撤销上次优化"};undo.Click+=(s,e)=>Start(3);
         var menu=DarkMenu();menu.Items.Add(undo);Btn("Optimize").ContextMenu=menu;
         menu.Opened+=(s,e)=>undo.IsEnabled=!busy&&new Tuner(Paths.Home).Restorable()!=null;
@@ -275,6 +311,11 @@ public partial class PanelWindow:Window {
         Get<StackPanel>("Events").SizeChanged+=(s,e)=>{if(tab==1)Replay(false);};
         Get<StackPanel>("Recent").SizeChanged+=(s,e)=>{if(tab==0)RenderRecent();};
         Get<StackPanel>("Table").SizeChanged+=(s,e)=>{if(tab==2)Statistics();};
+        if(StudioSkin.Active){
+            deck=new StudioDeck(this){Overview=overview};
+            Click("LiveTab",()=>deck.ShowLive());
+            Grid.SetRowSpan(deck,2);root.Children.Add(deck);
+        }
         ArrangePages();SyncCaption();
         root.Margin=WindowState==WindowState.Maximized?new Thickness(SystemParameters.ResizeFrameVerticalBorderWidth+4):new Thickness();
     }
@@ -284,40 +325,56 @@ public partial class PanelWindow:Window {
     void Txt(string n,string v){var x=Get<TextBlock>(n);if(x.Text!=v)x.Text=v;}
     void ShowElement(string n,bool vis){Get<FrameworkElement>(n).Visibility=vis?Visibility.Visible:Visibility.Collapsed;}
     void Rate(){
-        if(still||closed||!Has(Pages.Network)&&!mini||!IsVisible||WindowState==WindowState.Minimized||!SystemParameters.ClientAreaAnimation){animation.Stop();return;}
+        if(still||closed||(!Has(Pages.Network)||StudioNetwork)&&!mini||!IsVisible||WindowState==WindowState.Minimized||!SystemParameters.ClientAreaAnimation){animation.Stop();return;}
         animation.Interval=TimeSpan.FromMilliseconds(!IsActive?320:mini?130:76);animation.Start();
     }
-    public void Reveal(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();if(needsPaint){Apply();needsPaint=false;}Refresh();}
+    public void Reveal(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();Refresh();}
     void ToggleMini(){
         if(WindowState!=WindowState.Normal)WindowState=WindowState.Normal;
         mini=!mini;
         if(mini){
-            if(board!=null)board.Visibility=Visibility.Collapsed;
-            normal=new Rect(Left,Top,Width,Height);MinWidth=309;MinHeight=105;Width=326;Height=108;MaxWidth=460;MaxHeight=122;
+            normal=new Rect(Left,Top,Width,Height);
+            // Collapse the full dashboard and navigation before resizing the
+            // HWND. WPF otherwise tries to lay out the trend grid at 326 DIP.
+            SyncCaption();UpdateLayout();
+            MinWidth=309;MinHeight=105;Width=326;Height=108;MaxWidth=460;MaxHeight=122;
         }else{
-            MaxWidth=Double.PositiveInfinity;MaxHeight=Double.PositiveInfinity;MinWidth=666;MinHeight=632;
+            MaxWidth=Double.PositiveInfinity;MaxHeight=Double.PositiveInfinity;MinWidth=StudioSkin.Active?910:666;MinHeight=632;
             Width=normal.Width;Height=normal.Height;
             var area=Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle).WorkingArea;
             var transform=PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice;
             var a=transform.Transform(new Point(area.Left,area.Top));var b=transform.Transform(new Point(area.Right,area.Bottom));
             Left=Math.Max(a.X,Math.Min(Left,b.X-Width));Top=Math.Max(a.Y,Math.Min(Top,b.Y-Height));
+            SyncCaption();
         }
-        SyncCaption();Rate();Refresh();
+        Rate();Refresh();
     }
     async void Loop(){
         var sw=new Stopwatch();
         while(!closed){
             sw.Restart();
             try{
-                bool snapshot=ticks++%2==0||machine==null;
+                bool newAddress=Interlocked.Exchange(ref addressChanged,0)!=0;
+                if(newAddress&&busy)changedPath=true;
+                bool snapshot=ticks++%(Active||busy?2:6)==0||machine==null||newAddress;
                 Machine fresh=null;
-                await Task.Run(()=>{journal.Read();if(snapshot)fresh=Machine.Sample();});
+                await Task.Run(()=>{
+                    journal.Read();
+                    if(snapshot){
+                        fresh=Machine.Sample();
+                        observation.Inspect(DateTime.UtcNow,fresh.ClientSince,()=>new Tuner(Paths.Home).Restorable(),
+                            journal.Error==""?journal.All:null);
+                    }
+                });
                 if(closed)return;
                 DateTime now=DateTime.UtcNow;
                 if(fresh!=null){
-                    if(machine!=null&&(machine.LocalPort!=fresh.LocalPort||machine.Listening!=fresh.Listening||machine.Online!=fresh.Online||((machine.Count==0)!=(fresh.Count==0)))){
-                        samples.Reset();probe.Dispose();probe=new Probe();doctor=null;
+                    if(newAddress||fresh.ChangedFrom(machine)){
+                        samples.Reset(now);probe.Dispose();probe=new Probe();doctor=null;
+                        sockets=new SocketHistory(rows,samples.Since);
                         nextProbe=now;badTests=0;changedPath=busy;
+                    }else if(machine==null&&fresh.ClientSince>now.AddMinutes(-2)){
+                        samples.Reset(fresh.ClientSince);
                     }
                     machine=fresh;
                 }
@@ -326,10 +383,17 @@ public partial class PanelWindow:Window {
                 if(rev!=journal.Revision){
                     rev=journal.Revision;all=new List<Hit>(journal.All);Apply();
                     for(int k=all.Count-1;k>=0&&(now-all[k].Time).TotalSeconds<3;k--){
-                        if(all[k].Level>=2&&(now-lastTest).TotalSeconds>10){nextProbe=now;break;}
+                        if(all[k].Level>=2&&!(all[k].Detail??"").StartsWith("HTTP ")&&(now-lastTest).TotalSeconds>10){nextProbe=now;break;}
                     }
                 }
                 bool active=Active;
+                if(now>=nextSummary){
+                    nextSummary=now.AddSeconds(15);
+                    observationText=observation.Describe(now,currentSeries,error!=""?error:trendWarning);
+                    if(awaitingRestart&&observationText.StartsWith("优化观察")){
+                        note="已检测到 Codex 重启，悬停一键优化查看对比。";awaitingRestart=false;
+                    }
+                }
                 if(!active&&(now-probe.At).TotalSeconds>25)probe.Dispose();
                 if(!busy&&!pinging&&auto&&machine!=null&&machine.Count>0&&machine.Online!=false&&machine.Listening!=false&&now>=blockedUntil){
                     if(active&&nextProbe>now.AddSeconds(46))nextProbe=now;
@@ -350,6 +414,13 @@ public partial class PanelWindow:Window {
             DateTime now=DateTime.UtcNow;
             if(ms.HasValue)samples.RecordHeader(now,ms.Value);
             if(target.Restricted)blockedUntil=now.AddMinutes(5);
+            else if(!ms.HasValue){
+                // A closed keep-alive is not a network outage. Only count
+                // actual timeouts, and confirm on a fresh, rate-limited socket.
+                if(target.HeaderTimeout)samples.RecordTimeout(now);
+                var due=lastTest.AddSeconds(10);
+                if(nextProbe>due)nextProbe=due;
+            }
             nextPing=now.AddSeconds(samples.Interval(now));
         }catch{target.Dispose();}
         finally{
@@ -368,37 +439,57 @@ public partial class PanelWindow:Window {
             }
             return;
         }
-        running=mode;changedPath=false;
+        running=mode;changedPath=false;cancelCheck=false;
         busy=true;status=mode==0?"自动探测":mode==1?"深度检测":mode==2?"优化检查":"恢复配置";
         action=status;lastTest=DateTime.UtcNow;
-        if(mode>0){note="";selected=-1;ShowTab(0);}
+        if(mode>0){note="";awaitingRestart=false;selected=-1;ShowTab(0);}
         string exe=machine==null?"":machine.Exe;
         Probe fresh=null;Doctor official=null;Tuner tuner=null;
         bool keep=auto&&Active&&DateTime.UtcNow>=blockedUntil;
-        bool reuse=mode>0&&(DateTime.UtcNow-probe.At).TotalSeconds<5;
+        bool reuse=mode==1&&(DateTime.UtcNow-probe.At).TotalSeconds<5;
+        Func<bool> interrupted=()=>changedPath||cancelCheck||Volatile.Read(ref addressChanged)!=0;
+        if(mode==2&&DateTime.UtcNow<blockedUntil){
+            busy=false;running=-1;note="对照请求仍在退避，稍后再试。未改配置。";Refresh();return;
+        }
         if(!reuse&&mode!=3)probe.Dispose();
-        Action<string> report=msg=>{if(!closed)Dispatcher.BeginInvoke(new Action(()=>{if(busy){action=msg;Refresh();}}));};
+        Action<string> report=msg=>{if(!closed)Dispatcher.BeginInvoke(new Action(()=>{if(busy&&!cancelCheck){action=msg;Refresh();}}));};
+        Refresh();
         try{
             await Task.Run(async ()=>{
-                if(mode==3){tuner=new Tuner(Paths.Home);tuner.Undo();return;}
+                if(mode==3){tuner=new Tuner(Paths.Home);tuner.Undo();observation.Register(tuner);return;}
                 fresh=reuse?probe:new Probe();
                 Task<Doctor> check=null;
                 if(mode==1)check=Task.Run(()=>Doctor.Run(exe));
                 if(!reuse)await fresh.Run(report,null,keep);
                 if(mode==1){report("验证官方握手");official=await check;}
-                if(mode==2){tuner=new Tuner(Paths.Home);tuner.Run(fresh,flag=>Doctor.Run(exe,flag),report);official=tuner.Final;}
+                if(mode==2){
+                    if(interrupted())return;
+                    tuner=new Tuner(Paths.Home);
+                    tuner.Run(fresh,flag=>Doctor.Run(exe,flag,interrupted),report,
+                        ()=>!interrupted()&&fresh.SameProxy());
+                    observation.Register(tuner);
+                    official=tuner.Final;
+                }
             });
-            if(closed||changedPath){if(fresh!=null)fresh.Dispose();return;}
+            if(tuner!=null){note=tuner.Note;awaitingRestart=tuner.Applied;nextSummary=DateTime.MinValue;}
+            if(closed||interrupted()){
+                if(fresh!=null)fresh.Dispose();
+                if(mode==2&&(tuner==null||tuner.Backup==""))
+                    note=cancelCheck?"已取消优化，未改配置。":"网络已变化，未改配置。";
+                else if(mode==1)note="网络已变化，对照结果已丢弃。";
+                return;
+            }
             if(fresh!=null&&fresh!=probe){
                 probe=fresh;
                 if(!auto)probe.Dispose();
+                var previousBoundary=samples.Since;
                 samples.Record(probe);
+                if(samples.Since!=previousBoundary){sockets=new SocketHistory(rows,samples.Since);doctor=null;}
                 if(probe.Restricted)blockedUntil=DateTime.UtcNow.AddMinutes(5);
-                badTests=probe.Failure>=0?badTests+1:0;
+                badTests=probe.Failure>=0||probe.HeaderTimeout?badTests+1:0;
                 nextPing=DateTime.UtcNow.AddSeconds(samples.Interval(DateTime.UtcNow));
             }
             if(official!=null)doctor=official;
-            if(tuner!=null)note=tuner.Note;
             if(mode==1)selected=probe.Failure>=0?probe.Failure:6;
             if(mode==2)selected=6;
         }catch(Exception ex){
@@ -447,12 +538,24 @@ public partial class PanelWindow:Window {
     }
     void Apply(){
         rows=scope==""?all:all.Where(x=>x.Key==scope).ToList();
-        sockets=new SocketHistory(rows);
-        if(!IsVisible&&IsLoaded){needsPaint=true;return;}
+        sockets=new SocketHistory(rows,samples.Since);
+        if((!IsVisible||mini||!Has(Pages.Network))&&IsLoaded){needsPaint=true;return;}
+        needsPaint=false;
         Btn("Scope").Content=(scope==""?"全部会话":"会话 #"+scope.Substring(Math.Max(0,scope.Length-5)))+"  ▾";
         Hit reading=matrix&&Get<Grid>("Plot").IsKeyboardFocused&&plot.CursorIndex>=0&&plot.CursorIndex<chartEvents.Length?chartEvents[plot.CursorIndex]:null;
-        chartEvents=rows.AsEnumerable().Reverse().Where(x=>x.Kind=="data"&&x.Duration>=0).Take(32).Reverse().ToArray();
-        var handshake=lastHandshake=rows.LastOrDefault(x=>x.Kind=="ok"&&x.Duration>=0);
+        // The main panel only needs a bounded tail, not two reversed buffers
+        // of every event in the last day on each output.
+        var points=new List<Hit>(32);
+        recent=new List<Hit>(7);lastHandshake=null;
+        for(int i=rows.Count-1;i>=0;i--){
+            var h=rows[i];
+            if(recent.Count<7&&VisibleEvent(h))recent.Add(h);
+            if(h.Kind=="data"&&h.Duration>=0&&points.Count<32)points.Add(h);
+            if(lastHandshake==null&&h.Kind=="ok"&&h.Duration>=0)lastHandshake=h;
+            if(points.Count==32&&lastHandshake!=null)break;
+        }
+        points.Reverse();chartEvents=points.ToArray();
+        var handshake=lastHandshake;
         Metric("Handshake",handshake==null?(double?)null:handshake.Duration);
         Get<TextBlock>("Handshake").ToolTip=handshake==null?"当前日志内没有完成配对的握手":handshake.Time.ToLocalTime().ToString("MM-dd HH:mm:ss")+"  #"+handshake.ShortId;
         Metric("First",chartEvents.Length==0?(double?)null:chartEvents.Last().Duration);
@@ -473,7 +576,6 @@ public partial class PanelWindow:Window {
         }
         int sample=reading==null?-1:Array.IndexOf(chartEvents,reading);
         InspectChart(matrix&&Get<Grid>("Plot").IsMouseOver?plot.Nearest(Mouse.GetPosition(plot).X):sample,true);
-        recent=rows.Where(VisibleEvent).Reverse().Take(7).ToList();
         if(tab==0)RenderRecent();if(tab==1&&!paused)Replay(true);if(tab==2)Statistics();
     }
     static bool VisibleEvent(Hit x){return x.Level>1||x.Kind=="ok"||(x.Kind=="data"&&x.Duration>=0);}
@@ -515,7 +617,9 @@ public partial class PanelWindow:Window {
         int first=rows.Count;
         var cutoff=DateTime.UtcNow.AddSeconds(-120);
         while(first>0&&rows[first-1].Time>=cutoff)first--;
-        var liveRows=first==0?rows:rows.GetRange(Math.Max(0,first-1),rows.Count-Math.Max(0,first-1));
+        first=Math.Max(0,first-1);
+        while(first<rows.Count&&rows[first].Time<samples.Since)first++;
+        var liveRows=first==0?rows:rows.GetRange(first,rows.Count-first);
         view=new View(machine,probe,liveRows,error,doctor,sockets);
         var oldGrade=grade;
         grade=samples.Rate(machine,liveRows,error,doctor,DateTime.UtcNow);
@@ -524,8 +628,18 @@ public partial class PanelWindow:Window {
         string trayText="网络 "+grade.Label+" · 稳定性 "+grade.Stability+" · "+view.Title;
         if(tray!=null&&tray.Text!=trayText)tray.Text=trayText;
         if(!IsVisible)return;
-        RefreshTrends();
         Txt("Clock",DateTime.Now.ToString("HH:mm:ss"));
+        if(deck!=null&&!mini&&!Multiple&&!StudioNetwork)deck.Update();
+        if(mini){
+            Txt("MiniGrade",grade.Label);Get<TextBlock>("MiniGrade").Foreground=ColorKit.B(matrix?MeterColor(grade.Score,grade.Color):grade.ClassicColor);
+            Txt("MiniTitle",view.Title);Get<TextBlock>("MiniTitle").Foreground=ColorKit.B(ColorKit.Ink[view.State]);
+            Txt("MiniSub","稳定性 "+grade.Stability+"  ·  "+(busy?action:grade.Basis));
+            if(!animation.IsEnabled)small.Paint();
+            return;
+        }
+        if(!Has(Pages.Network))return;
+        if(needsPaint){Apply();oldGrade=null;}
+        RefreshTrends();
         Txt("Heading",view.Title);
         Txt("Stability",matrix?grade.Stability:"稳定性  "+grade.Stability);
         if(!matrix)Get<TextBlock>("Stability").Foreground=ColorKit.B(grade.StableColor(false));
@@ -558,7 +672,7 @@ public partial class PanelWindow:Window {
             ShowElement("StableNote",!full);
             if(!full){
                 int retries=liveRows.Count(x=>x.Kind=="retry"&&x.Time>=cutoff);
-                string stableHint=grade.StableScore==0?"等待会话样本":"2 分钟内重试 "+retries+" 次";
+                string stableHint=grade.StabilityInfo.StartsWith("HTTP ")?grade.StabilityInfo.Split('·')[0]+"· 请求受阻":grade.StableScore==0?"等待会话样本":"2 分钟内重试 "+retries+" 次";
                 if(grade.StableScore>0&&retries==0){
                     if(machine!=null&&machine.Online==false)stableHint="网络接口不可用";
                     else if(grade.StableScore<4||grade.StableScore==4&&liveRows.Any(h=>h.Time>=cutoff&&h.Level>=2&&!(h.Detail??"").StartsWith("HTTP ")))
@@ -580,15 +694,21 @@ public partial class PanelWindow:Window {
             int bar=0;
             foreach(Rectangle r in Get<StackPanel>("Bars").Children)r.Fill=bar++<grade.Score?brush:ColorKit.B((ColorKit.Matrix?"2C4B37":"425465"));
         }
-        Txt("MiniTitle",view.Title);Get<TextBlock>("MiniTitle").Foreground=ColorKit.B(ColorKit.Ink[view.State]);
-        Txt("MiniSub","稳定性 "+grade.Stability+"  ·  "+(busy?action:grade.Basis));
-        Btn("Test").IsEnabled=Btn("Optimize").IsEnabled=!busy||(running==0&&queued==0);
+        Btn("Test").IsEnabled=!busy||(running==0&&queued==0);
+        Btn("Optimize").IsEnabled=Btn("Test").IsEnabled||running==2&&!cancelCheck;
+        Btn("Optimize").ToolTip=running==2?"再次点击取消，已写入时会尝试安全还原。":
+            "原配置连续失败且代理连续通过才备份并应用，右键可撤销。"+(observationText==""?"":"\n"+observationText);
         Txt("TestLabel",busy&&running>0?(matrix?status+"中":action):"深度检测");
         Btn("Auto").Content=!auto?"仅被动监测  ○":DateTime.UtcNow<blockedUntil?"探测退避  ●":Active?"自适应探测  ●":"空闲低频  ●";
-        Btn("Auto").ToolTip="每秒评估，2 秒检查本地代理端口。活跃时约 5～10 秒复用 HTTPS，完整探测约 40 秒。点击切换为仅被动监测。";
+        Btn("Auto").ToolTip="每秒评估，本机端口活跃时约 2 秒、空闲时约 6 秒检查。活跃时约 5～10 秒复用 HTTPS，完整探测约 40 秒。点击切换探测方式。";
+        if(StudioNetwork){deck.Update();if(deck.Overview)return;}
         for(int i=0;i<8;i++){
-            Layer l=view.Nodes[i];values[i].Text=l.Value;values[i].Foreground=ColorKit.B(ColorKit.Ink[l.Tint]);
-            var btn=buttons[i];bool active=i==wave.Selected;
+            Layer l=view.Nodes[i];bool active=i==wave.Selected;
+            var key=String.Concat(l.Value,"|",l.Text,"|",l.Tint,active,i==selected,SourceFor(i));
+            if(displayedNodes[i]==key)continue;
+            displayedNodes[i]=key;
+            values[i].Text=l.Value;values[i].Foreground=ColorKit.B(ColorKit.Ink[l.Tint]);
+            var btn=buttons[i];
             if(matrix){
                 string ink=ColorKit.Ink[l.Tint];
                 btn.ToolTip=SourceFor(i)+"  ·  "+l.Text+(i==selected?"\n再次点击恢复自动跟随":"");
@@ -625,7 +745,7 @@ public partial class PanelWindow:Window {
         }
         string test=doctor==null?"官方握手尚未检测":"官方对照 "+doctor.At.ToLocalTime().ToString("HH:mm:ss")+"   "+doctor.Result+"  "+doctor.Hint;
         string label=busy?status+"  ·  "+action+"…"+(queued>0?(queued==2?"   完成后执行优化":"   完成后深度检测"):""):note!=""?note:test;
-        Txt("Official",exitPending?"正在完成配置检查，随后自动退出。":label);Get<TextBlock>("Official").ToolTip=label+Environment.NewLine+test;
+        Txt("Official",exitPending?"正在完成配置检查，随后自动退出。":label);Get<TextBlock>("Official").ToolTip=label+Environment.NewLine+test+(observationText==""?"":"\n"+observationText);
         Get<TextBlock>("Official").Foreground=ColorKit.B(busy?(ColorKit.Matrix?"8CF99A":"64CDE7"):note!=""?"FFD399":doctor!=null&&doctor.Success==true?(ColorKit.Matrix?"65EC89":"62DBC3"):(ColorKit.Matrix?"99BCA4":"A9BAD0"));
         string source=(error!=""?error:readAt==DateTime.MinValue?"日志读取中":"日志 "+readAt.ToLocalTime().ToString("HH:mm:ss"))+"    ·    "+probe.Route+(probe.At==DateTime.MinValue?"":"    ·    对照 "+probe.At.ToLocalTime().ToString("HH:mm:ss"));
         Txt("Source",source);Get<TextBlock>("Source").ToolTip=source+"  "+probe.Http;
@@ -636,20 +756,25 @@ public partial class PanelWindow:Window {
         }
         if(!animation.IsEnabled&&(mini||Has(Pages.Network)))(mini?small:wave).Paint();
     }
+    static readonly string[] TabKeys={"Summary","History","Stats","TrendTab"};
+    void MarkTab(string key,bool active){
+        var b=Btn(key);
+        b.BorderBrush=ColorKit.B(active?"67EFB7":"00000000");
+        b.Foreground=ColorKit.B(active?"95FFD0":"99B9B1");
+        b.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;
+    }
     void ShowTab(int id,bool retain=false){
-        tab=id;string[] keys={"Summary","History","Stats","TrendTab"};string[] panels={"Details","Timeline","Numbers","Trends"};
-        for(int i=0;i<keys.Length;i++){
+        if(StudioNetwork&&!retain)deck.ShowReport();
+        tab=id;string[] panels={"Details","Timeline","Numbers","Trends"};
+        for(int i=0;i<TabKeys.Length;i++){
             ShowElement(panels[i],i==id);
             if(matrix){
-                var button=Btn(keys[i]);
-                button.BorderBrush=ColorKit.B(i==id?"67EFB7":"00000000");
-                button.Foreground=ColorKit.B(i==id?"95FFD0":"99B9B1");
-                button.FontWeight=i==id?FontWeights.SemiBold:FontWeights.Normal;
+                MarkTab(TabKeys[i],i==id&&!(deck!=null&&deck.Overview&&!Multiple));
                 continue;
             }
-            Btn(keys[i]).BorderThickness=new Thickness(1);
-            Btn(keys[i]).BorderBrush=ColorKit.B("00000000");
-            Btn(keys[i]).Background=ColorKit.B(i==id?"1B3342":"00000000");Btn(keys[i]).Foreground=ColorKit.B(i==id?"7AF5D9":"ADBED2");
+            Btn(TabKeys[i]).BorderThickness=new Thickness(1);
+            Btn(TabKeys[i]).BorderBrush=ColorKit.B("00000000");
+            Btn(TabKeys[i]).Background=ColorKit.B(i==id?"1B3342":"00000000");Btn(TabKeys[i]).Foreground=ColorKit.B(i==id?"7AF5D9":"ADBED2");
         }
         if(id==1){if(!retain){page=0;paused=false;}Replay(!retain||!paused);}if(id==2)Statistics();
         Refresh();if(id==0)RenderRecent();
@@ -672,7 +797,7 @@ public partial class PanelWindow:Window {
         menu.ItemContainerStyle=style;return menu;
     }
     void Pick(){
-        var menu=DarkMenu();menu.MaxHeight=375;menu.PlacementTarget=Btn("Scope");menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        var menu=DarkMenu();menu.MaxHeight=375;menu.PlacementTarget=StudioAnchor("Scope");menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
         Action<string,string> item=(key,name)=>{
             var m=new MenuItem{Header=(key==scope?"✓   ":"     ")+name,IsChecked=key==scope};
             m.Click+=(s,e)=>{scope=key;page=0;paused=false;selected=-1;Apply();Refresh();};menu.Items.Add(m);
@@ -778,6 +903,7 @@ public partial class PanelWindow:Window {
         var s=new StringBuilder("Codex Pulse   "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+Environment.NewLine+"网络 "+grade.Label+" · 稳定性 "+grade.Stability+" · "+view.Title+Environment.NewLine+grade.Basis+" · "+grade.StabilityInfo+Environment.NewLine+grade.Evidence);
         for(int i=0;i<8;i++)s.AppendLine().Append(View.Names[i]+"  "+view.Nodes[i].Value);
         if(doctor!=null)s.AppendLine().Append("官方对照 "+doctor.Result+" "+doctor.Hint);
+        if(observationText!="")s.AppendLine().Append(observationText);
         foreach(var e in recent)s.AppendLine().Append(e.Stamp+"  "+e.Label+" "+e.Detail);
         try{Clipboard.SetText(s.ToString());Btn("Copy").Content="已复制";}catch{Btn("Copy").Content="剪贴板忙";}
         await Task.Delay(2000);Btn("Copy").Content="复制诊断";

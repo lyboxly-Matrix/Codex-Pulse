@@ -9,7 +9,9 @@ namespace Pulse {
 internal static class ColorKit {
     static Dictionary<string,SolidColorBrush> cache=new Dictionary<string,SolidColorBrush>();
     public static SolidColorBrush B(string s){
-        s=GoldSkin.Map(s);
+        return Raw(GoldSkin.Map(s));
+    }
+    public static SolidColorBrush Raw(string s){
         SolidColorBrush b;
         if(!cache.TryGetValue(s,out b)){b=new SolidColorBrush((Color)ColorConverter.ConvertFromString("#"+s));b.Freeze();cache[s]=b;}return b;
     }
@@ -260,7 +262,7 @@ internal sealed class Trace:SignalVisual {
         double w=ActualWidth,h=ActualHeight;if(w<5||h<4)return;
         using(var c=visual.RenderOpen()){
             if(!Compact&&w<390)return;
-            if(!GoldSkin.Enabled)Rain(c,w,h);
+            if(!GoldSkin.Enabled&&!MaterialSkin.Active&&!StudioSkin.Active)Rain(c,w,h);
             if(Compact){
                 c.DrawEllipse(mist,null,new Point(w/2,h/2),w*.64,h*.55);
                 for(int j=-3;j<=3;j++){

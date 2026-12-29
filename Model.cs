@@ -23,22 +23,37 @@ internal class Quality {
 }
 // Only independent observations enter the window. UI refreshes never count as samples.
 internal sealed class Samples {
-    internal class Dot {public DateTime Time;public int? Handshake,Response;public int Failed;}
+    internal class Dot {public DateTime Time;public int? Handshake,Response;public int Failed;public bool Timeout;}
     readonly List<Dot> dots=new List<Dot>();
     string route="";
     public int Interval(DateTime now){
         return dots.Count(x=>x.Response.HasValue&&(now-x.Time).TotalSeconds<90)<3?5:10;
     }
-    public void Reset(){dots.Clear();route="";}
+    public DateTime Since {get;private set;}
+    public void Reset(DateTime since){dots.Clear();route="";Since=since;}
     public void Record(Probe p){
-        if(route!=p.Route){Reset();route=p.Route;}
-        if(p.At==DateTime.MinValue||dots.Any(x=>x.Time==p.At))return;
-        dots.Add(new Dot{Time=p.At,Handshake=p.Total,Response=p.HeaderMs,Failed=p.Failure});
+        if(p.At==DateTime.MinValue||p.At<Since)return;
+        if(route!=""&&route!=p.Route)Reset(p.At);
+        route=p.Route;
+        if(dots.Any(x=>x.Time==p.At))return;
+        dots.Add(new Dot{Time=p.At,Handshake=p.Total,Response=p.HeaderMs,Failed=p.HeaderTimeout?7:p.Failure,Timeout=p.HeaderTimeout||p.TimedOut});
         Trim(p.At);
     }
     public void RecordHeader(DateTime at,int ms){
-        if(dots.Count>0&&dots[dots.Count-1].Time>=at)return;
+        if(at<Since||dots.Count>0&&dots[dots.Count-1].Time>=at)return;
         dots.Add(new Dot{Time=at,Response=ms,Failed=-1});Trim(at);
+    }
+    public void RecordTimeout(DateTime at){
+        if(at<Since||dots.Count>0&&dots[dots.Count-1].Time>=at)return;
+        dots.Add(new Dot{Time=at,Failed=7,Timeout=true});Trim(at);
+    }
+    static string Variation(List<double> values){
+        if(values.Count<3)return "";
+        var ranked=values.OrderBy(x=>x).ToArray();
+        var jumps=new List<double>();
+        for(int i=1;i<values.Count;i++)jumps.Add(Math.Abs(values[i]-values[i-1]));
+        return "，P95 "+View.Format(ranked[(int)Math.Ceiling(.95*ranked.Length)-1])+
+            "，相邻差中位 "+View.Format(Median(jumps));
     }
     void Trim(DateTime now){
         while(dots.Count>0&&((now-dots[0].Time).TotalSeconds>120||dots.Count>48||now<dots[0].Time))dots.RemoveAt(0);
@@ -54,9 +69,10 @@ internal sealed class Samples {
     public Quality Rate(Machine m,List<Hit> rows,string error,Doctor d,DateTime now){
         Trim(now);
         var ws=new List<double>();var warm=new List<double>();var cold=new List<double>();
-        int consecutive=0;
+        int consecutive=0,timeouts=0;
         for(int i=dots.Count-1;i>=0;i--){
             var x=dots[i];
+            if(x.Timeout)timeouts++;
             if(x.Failed>=0&&i==dots.Count-1-consecutive)consecutive++;
             if(x.Response.HasValue&&warm.Count<7&&(now-x.Time).TotalSeconds<=90)warm.Add(x.Response.Value);
             if(x.Handshake.HasValue&&cold.Count<5)cold.Add(x.Handshake.Value);
@@ -64,17 +80,21 @@ internal sealed class Samples {
         var recover=new Dictionary<string,DateTime>();
         var retries=new Dictionary<string,int>();
         bool hard=false,pending=false,hasData=false;
+        string service="";
         int issues=0,ok=0;
         double goodSpan=0,lastData=999,afterRecovery=999;
         Hit next=null;
         if(error==""&&m!=null&&m.Count>0)for(int i=rows.Count-1;i>=0;i--){
             var x=rows[i];double age=(now-x.Time).TotalSeconds;
-            if(age>120)break;
+            if(age>120||x.Time<Since)break;
             if(age< -1)continue;
             if(x.Kind=="ok"||x.Kind=="data"){
                 recover[x.Key]=x.Time;hasData=true;ok++;lastData=Math.Min(age,lastData);goodSpan=Math.Max(goodSpan,age);
-                if(x.Kind=="ok"&&x.Duration>=0&&ws.Count<5)ws.Add(x.Duration);
+                if(x.Kind=="ok"&&x.Duration>=0&&ws.Count<5&&
+                   (Since==DateTime.MinValue||x.Duration<=(x.Time-Since).TotalMilliseconds))ws.Add(x.Duration);
             }
+            if(x.Level>=2&&age<=90&&(x.Detail??"").StartsWith("HTTP ")&&!recover.ContainsKey(x.Key)&&service=="")
+                service=x.Detail;
             if(x.Level>=2&&!(x.Detail??"").StartsWith("HTTP ")){
                 if(x.Kind=="fail"&&next!=null&&next.Kind=="retry"&&next.Key==x.Key&&(next.Time-x.Time).TotalSeconds<2)continue;
                 issues++;
@@ -92,6 +112,8 @@ internal sealed class Samples {
         string why="近两分钟缺少可用的会话记录";
         if(pending){
             stable=hard?1:2;why=hard?"连续重试或回退，未见同会话恢复":"实际连接异常，未见同会话恢复";
+        }else if(service!=""){
+            stable=0;why=service+" · 请求受阻，暂缓评估会话稳定性，不归为网络断线";
         }else if(afterRecovery<999){
             stable=afterRecovery<10?2:afterRecovery<30?3:4;
             why="近 2 分钟异常 "+issues+" 次，已观察到同会话恢复";
@@ -102,12 +124,16 @@ internal sealed class Samples {
         if(m==null||m.Count==0)return Quality.Result(0,"等待进程",0,"未发现 Codex 进程","");
         if(m.Online==false)return Quality.Result(1,"网卡离线",1,"没有可用的网络接口","");
         if(m.Listening==false)return Quality.Result(1,"本机代理未监听",stable,why,"入口 TCP 缺少对应的本机监听端口");
-        string info=(warm.Count>0?"HTTPS 响应中位 "+View.Format(Median(warm))+"（"+warm.Count+" 次）"+"，最近一次 "+View.Format(warm[0]):"暂无 HTTPS 响应样本")+
+        string info=(warm.Count>0?"HTTPS 响应中位 "+View.Format(Median(warm))+"（"+warm.Count+" 次）"+"，最近一次 "+View.Format(warm[0])+Variation(warm):"暂无 HTTPS 响应样本")+
             (cold.Count>0?"\n独立建连中位 "+View.Format(Median(cold))+"（"+cold.Count+" 次）":"")+
-            (ws.Count>0?"\n实际握手中位 "+View.Format(Median(ws))+"（"+ws.Count+" 次）":"");
+            (ws.Count>0?"\n实际握手中位 "+View.Format(Median(ws))+"（"+ws.Count+" 次）"+Variation(ws):"")+
+            (dots.Count>0?"\n近 2 分钟对照超时 "+timeouts+"/"+dots.Count+"（"+(100.0*timeouts/dots.Count).ToString("0.#")+"%）":"")+
+            (service!=""?"\n"+service+" · 服务或网关响应，不按断网计分":"");
         if(pending)return Quality.Result(hard?1:2,hard?"连续重试或回退":"会话异常待恢复",stable,why,info);
         if(consecutive>=2)return Quality.Result(hasData?2:1,"连续对照失败",stable,why,info);
-        if(d!=null&&d.Success==false&&(now-d.At).TotalSeconds<60&&!hasData)return Quality.Result(2,"官方握手异常",stable,why,info);
+        if(consecutive==1&&dots.Last().Timeout&&(!hasData||lastData>(now-dots.Last().Time).TotalSeconds))
+            return Quality.Result(0,"对照超时 · 待复核",stable,why,info);
+        if(d!=null&&!d.HttpError&&d.Success==false&&(now-d.At).TotalSeconds<60&&!hasData)return Quality.Result(2,"官方握手异常",stable,why,info);
         bool real=ws.Count>=3;
         bool hot=!real&&warm.Count>=3;
         var samples=real?ws:hot?warm:cold;
@@ -142,9 +168,10 @@ internal sealed class Samples {
 // and active alerts use the short rolling window; old successes never enter it.
 internal sealed class SocketHistory {
     public readonly Hit Last,Success;
-    public SocketHistory(List<Hit> rows){
+    public SocketHistory(List<Hit> rows,DateTime since=default(DateTime)){
         for(int i=rows.Count-1;i>=0;i--){
             Hit h=rows[i];
+            if(h.Time<since)break;
             bool good=h.Kind=="ok"||(h.Kind=="data"&&h.ViaWS);
             if(Last==null&&(h.Layer==6||good))Last=h;
             if(good){Success=h;break;}
@@ -247,7 +274,7 @@ internal class View {
         else if(!usable)Set(0,0,m.Count==0?"等待 Codex 启动":"日志暂不可用",error!=""?error:"未发现 codex.exe，保留历史记录");
         else if(activeErrors!=null){
             var e=activeErrors;Activity=e;
-            Set(e.Level,e.Layer,e.Kind=="fallback"?"已回退至 HTTP":e.Kind=="retry"?(e.Layer==6?"建连期间重试 ":"响应流重试 ")+e.Label.Split(' ').Last():e.Label,Time(e)+e.Detail+"  ·  尚未观察到同会话恢复");
+            Set(e.Level,e.Layer,(e.Detail??"").StartsWith("HTTP ")?e.Label:e.Kind=="fallback"?"已回退至 HTTP":e.Kind=="retry"?(e.Layer==6?"建连期间重试 ":"响应流重试 ")+e.Label.Split(' ').Last():e.Label,Time(e)+e.Detail+"  ·  尚未观察到同会话恢复");
         }else if(l[1].State==3)Set(2,1,"网络接口不可用","Windows 未发现活动网卡");
         else if(Last!=null&&Last.Kind=="start"&&Age(Last)<25)Set(0,6,"正在建立连接",Time(Last)+"等待 WebSocket 握手");
         else if(Last!=null&&Last.Kind=="req"&&Age(Last)<60)Set(0,7,"等待模型响应",Time(Last)+"请求已记录  ·  "+Paths.Age(Last.Time));

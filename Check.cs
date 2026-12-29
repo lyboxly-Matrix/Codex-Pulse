@@ -221,6 +221,14 @@ static class Check {
     }
     static int Main(string[] args){
         try{
+            if(args.Contains("offline")){
+                foreach(string group in new[]{"tuner","socket","trends","markets","weather","monitor","feeds","archive"})
+                    if(Main(new[]{group})!=0)return 1;
+                Console.WriteLine("Offline checks passed.");return 0;
+            }
+            if(args.Contains("monitor")){MonitorTests.RunAll();return 0;}
+            if(args.Contains("feeds")){if(FinanceTests.RunAll()!=0)return 1;return WeatherTests.RunAll();}
+            if(args.Contains("archive")){TrendTests.RunAll();return 0;}
             if(args.Contains("markets")){CheckMarkets();return 0;}
             if(args.Contains("calendar")){CheckCalendar();return 0;}
             if(args.Contains("weather")){CheckWeather();return 0;}
@@ -288,12 +296,15 @@ static class Check {
                 Assert(t.Backup==""&&File.ReadAllText(t.FileName)==orig,"healthy skip");
                 int i=0;
                 t.Run(p,x=>(i++==0?no:yes),report);
+                Assert(t.Backup==""&&File.ReadAllText(t.FileName)==orig,"transient failure recovered without change");
+                i=0;
+                t.Run(p,x=>x||++i==3?yes:no,report);
                 Assert(File.ReadAllText(t.FileName)==orig.Replace("false","true")&&File.ReadAllText(t.Backup)==orig&&t.Restorable()!=null,"backup and edit");
                 t.Undo();Assert(File.ReadAllText(t.FileName)==orig,"undo");
                 t.Run(p,x=>x?yes:no,report);
                 Assert(t.Note.Contains("自动还原")&&File.ReadAllText(t.FileName)==orig,"post-failure rollback");
                 i=0;
-                t.Run(p,x=>(i++==0?no:yes),report);
+                t.Run(p,x=>x||++i==3?yes:no,report);
                 File.AppendAllText(t.FileName,"# changed");
                 t.Undo();Assert(File.ReadAllText(t.FileName).EndsWith("# changed"),"overwrite hazard");
                 Assert(Tuner.Change("[features]\nfoo = 1\n")=="[features]\nrespect_system_proxy = true\nfoo = 1\n","insert");

@@ -46,10 +46,12 @@ internal sealed class Position {
 }
 internal sealed class StockBook {
     public string FileName,AsOf,Kind;
-    public long Revision;
+    public long Revision,SourceLength;
+    public string BusinessDate;
+    public bool VerifiedEmpty;
     public List<Position> Items=new List<Position>();
     public static DateTime ChinaNow(){return DateTime.UtcNow.AddHours(8);}
-    public static readonly string Store=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexPulse","holdings-v1.dpapi");
+    public static readonly string Store=Path.Combine(Paths.Data,"holdings-v1.dpapi");
     public void Save(){
         var clear=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(this));
         byte[] bytes;
@@ -65,8 +67,13 @@ internal sealed class StockBook {
         var b=ProtectedData.Unprotect(File.ReadAllBytes(Store),null,DataProtectionScope.CurrentUser);
         try{
             var x=new JavaScriptSerializer().Deserialize<StockBook>(Encoding.UTF8.GetString(b));x.Check();
-            // Older encrypted snapshots lack intraday flows. Upgrade only from the identical revision.
-            if(x.Items.Any(p=>p.SessionDate==null)){
+            // Old table snapshots used the filesystem timestamp as a trading day.
+            // Re-read only the original revision. Never infer today's P/L from that timestamp.
+            if(x.SourceLength==0){
+                if(x.Kind=="持仓文件"){
+                    x.Kind="持仓文件（修改时间）";
+                    foreach(var p in x.Items){p.SessionDate=null;p.ExportDayProfit=null;}
+                }else if(x.Items.Count>0)x.BusinessDate=x.Items[0].SessionDate;
                 try{
                     if(File.GetLastWriteTimeUtc(x.FileName).Ticks==x.Revision){
                         var upgraded=Read(x.FileName,x);
@@ -79,7 +86,7 @@ internal sealed class StockBook {
         finally{Array.Clear(b,0,b.Length);}
     }
     void Check(){
-        if(Items.Count<1||Items.Count>300||Items.Select(x=>x.Code).Distinct().Count()!=Items.Count)throw new InvalidDataException("持仓为空、重复或数量异常");
+        if((Items.Count==0)!=VerifiedEmpty||Items.Count>300||Items.Select(x=>x.Code).Distinct().Count()!=Items.Count)throw new InvalidDataException("无法核实空仓、持仓重复或数量异常");
         foreach(var p in Items){
             if(!Regex.IsMatch(p.Code??"",@"^[01356][0-9]{5}$")||p.Shares<=0||p.Value<0||String.IsNullOrWhiteSpace(p.Name)||p.Name.Length>40)
                 throw new InvalidDataException("请检查证券代码、名称、数量和市值");
@@ -109,8 +116,10 @@ internal sealed class StockBook {
         var rows=doc.rows.ToList();
         if(doc.newh!=null&&doc.extra!=null)rows.Add(doc.extra);
         var holdings=doc.newh??doc.hold;
-        var date=doc.result.Where(x=>Money(x[11])>0).Select(x=>(string)x[3]).Max();
-        AsOf=DateTime.ParseExact(date,"yyyyMMdd",CultureInfo.InvariantCulture).ToString("yyyy-MM-dd");
+        bool closed=holdings.Count==0&&doc.result.Length>0&&doc.result.All(x=>Money(x[11])==0)&&rows.Any(x=>(string)x[4]=="卖出");
+        var date=doc.result.Where(x=>closed||Money(x[11])>0).Select(x=>(string)x[3]).Max();
+        SetDate(date);
+        VerifiedEmpty=closed;
         Kind=doc.newh==null?"复盘快照":"盘中快照";
         foreach(var pair in holdings){
             var code=pair.Key;
@@ -129,30 +138,87 @@ internal sealed class StockBook {
         }
     }
     static int Col(string[] headers,params string[] keys){return Array.FindIndex(headers,h=>keys.Contains(h.Trim()));}
+    static readonly string[] dateFields={"业务日期","交易日期","交易日","持仓日期","数据日期","报表日期","截止日期","截至日期","对账日期"};
+    void SetDate(string raw){
+        DateTime day;
+        string input=(raw??"").Trim().Trim('\'','"','=').Replace('/','-').Replace('年','-').Replace('月','-').Replace("日","");
+        if(!DateTime.TryParseExact(input,new[]{"yyyyMMdd","yyyy-M-d","yyyy-M-d H:mm","yyyy-M-d H:mm:ss","yyyyMMdd H:mm:ss"},
+                CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out day)||day.Date>ChinaNow().Date)
+            throw new InvalidDataException("报表日期无效");
+        string date=day.ToString("yyyyMMdd",CultureInfo.InvariantCulture);
+        if(BusinessDate!=null&&BusinessDate!=date)throw new InvalidDataException("表内业务日期不一致");
+        BusinessDate=date;
+        AsOf=day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+    }
+    void ReadHeadingDate(string[] fields){
+        for(int i=0;i<fields.Length;i++){
+            string[] pair=fields[i].Split(new[]{'：',':'},2);
+            if(!dateFields.Contains(pair[0].Trim()))continue;
+            string value=pair.Length==2?pair[1].Trim():"";
+            if(value==""&&i+1<fields.Length)value=fields[i+1].Trim();
+            if(value.Length>0)SetDate(value);
+        }
+    }
+    public bool SameSource(FileInfo file){
+        return file.Exists&&file.LastWriteTimeUtc.Ticks==Revision&&(SourceLength==0||file.Length==SourceLength);
+    }
+    public bool OlderThan(StockBook previous){
+        return BusinessDate!=null&&previous.BusinessDate!=null&&String.CompareOrdinal(BusinessDate,previous.BusinessDate)<0;
+    }
     void ParseTable(string raw,StockBook previous){
-        Kind="持仓文件";
-        AsOf=new DateTime(Revision,DateTimeKind.Utc).AddHours(8).ToString("yyyy-MM-dd HH:mm");
+        Kind="持仓文件（修改时间）";
+        AsOf=new DateTime(Revision,DateTimeKind.Utc).AddHours(8).ToString("yyyy-MM-dd HH:mm",CultureInfo.InvariantCulture);
         using(var parser=new TextFieldParser(new StringReader(raw))){
             parser.TextFieldType=FieldType.Delimited;parser.SetDelimiters(raw.Contains("\t")?"\t":",");
             parser.HasFieldsEnclosedInQuotes=true;
             string[] h=null;
-            while(!parser.EndOfData){h=parser.ReadFields();if(Col(h,"证券代码","股票代码","代码")>=0)break;}
+            while(!parser.EndOfData){
+                h=parser.ReadFields();
+                if(Col(h,"证券代码","股票代码","代码")>=0)break;
+                ReadHeadingDate(h);
+            }
             if(h==null)throw new InvalidDataException("空文件");
             int code=Col(h,"证券代码","股票代码","代码"),name=Col(h,"证券名称","股票名称","名称"),
                 qty=Col(h,"证券数量","持仓数量","股票余额","股份余额","实际数量","参考股数","持股数量","数量"),
                 mv=Col(h,"最新市值","证券市值","市值","参考市值"),pl=Col(h,"摊薄浮动盈亏","持仓盈亏","浮动盈亏","盈亏","参考盈亏"),
-                opened=Col(h,"建仓日期","买入日期","首次买入日期"),intraday=Col(h,"当日盈亏","今日盈亏","当日参考盈亏");
+                opened=Col(h,"建仓日期","买入日期","首次买入日期"),intraday=Col(h,"当日盈亏","今日盈亏","当日参考盈亏"),date=Col(h,dateFields);
             if(new[]{code,name,qty,mv,pl}.Any(n=>n<0))throw new InvalidDataException("请导出完整资金股份表，含代码、名称、数量、市值、浮动盈亏");
+            bool zeroRow=false,zeroTotal=false,totalSeen=false;
+            int required=new[]{code,name,qty,mv,pl,opened,intraday,date}.Max()+1;
+            var seen=new HashSet<string>();
             while(!parser.EndOfData){
                 var r=parser.ReadFields();
-                if(r.All(String.IsNullOrWhiteSpace)||r[0].Trim()=="合计")continue;
-                if(r.Length<new[]{code,name,qty,mv,pl,opened}.Max()+1)throw new InvalidDataException("文件行不完整");
-                int q=Quantity(Money(r[qty]));if(q==0)continue;
-                string c=r[code].Trim().Trim('\'','"','=').PadLeft(6,'0');
+                if(r.All(String.IsNullOrWhiteSpace))continue;
+                if(totalSeen)throw new InvalidDataException("合计后还有证券记录");
+                if(r[0].Trim()=="合计"||r[0].Trim()=="总计"){
+                    totalSeen=true;
+                    if(date>=0&&date<r.Length&&date!=0&&!String.IsNullOrWhiteSpace(r[date]))SetDate(r[date]);
+                    if(r.Length>Math.Max(qty,mv)&&r[qty].Trim()!=""&&r[mv].Trim()!=""&&r[qty].Trim()!="--"&&r[mv].Trim()!="--"){
+                        decimal quantity=Money(r[qty]),value=Money(r[mv]);
+                        if(quantity!=Items.Sum(item=>(decimal)item.Shares)||Math.Abs(value-Items.Sum(item=>item.Value))>.01m)
+                            throw new InvalidDataException("持仓与合计不符");
+                        zeroTotal=quantity==0&&value==0;
+                    }
+                    continue;
+                }
+                if(r.Length<required)throw new InvalidDataException("文件行不完整");
+                if(date>=0)SetDate(r[date]);
+                int q=Quantity(Money(r[qty]));
+                string c=r[code].Trim().Trim('\'','"','=');
+                if(c.Length==0)throw new InvalidDataException("缺少证券代码");
+                c=c.PadLeft(6,'0');
+                if(c=="000000"||!Regex.IsMatch(c,@"^[01356][0-9]{5}$")||String.IsNullOrWhiteSpace(r[name])||!seen.Add(c))
+                    throw new InvalidDataException("证券代码或名称异常，或有重复记录");
+                decimal valueAtExport=Money(r[mv]);
+                if(q==0){
+                    if(valueAtExport!=0||String.IsNullOrWhiteSpace(r[pl]))throw new InvalidDataException("无法确认零股记录");
+                    if(r[pl].Trim()!="--")Money(r[pl]);
+                    zeroRow=true;continue;
+                }
                 var old=previous==null?null:previous.Items.FirstOrDefault(x=>x.Code==c);
                 string since=opened>=0&&!String.IsNullOrWhiteSpace(r[opened])?r[opened].Replace("-","").Replace("/",""):old==null?null:old.Opened;
-                var p=new Position{Code=c,Name=r[name].Trim(),Opened=since,Shares=q,Value=Money(r[mv]),Float=Money(r[pl]),SessionDate=AsOf.Substring(0,10).Replace("-","")};
-                if(intraday>=0&&intraday<r.Length&&!String.IsNullOrWhiteSpace(r[intraday]))p.ExportDayProfit=Money(r[intraday]);
+                var p=new Position{Code=c,Name=r[name].Trim(),Opened=since,Shares=q,Value=valueAtExport,Float=Money(r[pl]),SessionDate=BusinessDate};
+                if(BusinessDate!=null&&intraday>=0&&!String.IsNullOrWhiteSpace(r[intraday])&&r[intraday].Trim()!="--")p.ExportDayProfit=Money(r[intraday]);
                 if(old!=null&&old.Shares==q&&since==old.Opened&&Math.Abs((old.Value-old.Float)-(p.Value-p.Float))<.02m){
                     p.Invested=old.Invested;p.Flow=old.Flow;p.Provisional=old.Provisional;
                     if(p.SessionDate==old.SessionDate){p.OpeningShares=old.OpeningShares;p.TradeCash=old.TradeCash;p.LastTrade=old.LastTrade;}
@@ -160,13 +226,15 @@ internal sealed class StockBook {
                 }
                 Items.Add(p);
             }
+            if(BusinessDate!=null)Kind="持仓文件";
+            VerifiedEmpty=Items.Count==0&&(zeroRow||zeroTotal);
         }
     }
     public static StockBook Read(string file,StockBook previous){
         var f=new FileInfo(file);
         if(!f.Exists||f.Length<1||f.Length>4*1024*1024||f.FullName.StartsWith(@"\\"))
             throw new InvalidDataException("请选择本机的持仓导出或复盘文件");
-        var result=new StockBook{FileName=f.FullName,Revision=f.LastWriteTimeUtc.Ticks};
+        var result=new StockBook{FileName=f.FullName,Revision=f.LastWriteTimeUtc.Ticks,SourceLength=f.Length};
         var bytes=File.ReadAllBytes(f.FullName);string raw;
         try{raw=new UTF8Encoding(false,true).GetString(bytes).TrimStart('\uFEFF');}
         catch(DecoderFallbackException){raw=Encoding.GetEncoding(936).GetString(bytes);}

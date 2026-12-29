@@ -16,6 +16,7 @@ internal sealed class MarketsPage:Grid {
     Button[] periods;
     readonly MarketRow[] rows=new MarketRow[4];
     readonly DispatcherTimer timer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMinutes(1)};
+    MarketAxis displayed;
     int period;
     bool busy;
     DateTime next;
@@ -25,7 +26,7 @@ internal sealed class MarketsPage:Grid {
         timer.Tick+=(s,e)=>LoadQuotes(false);
         IsVisibleChanged+=(s,e)=>{
             timer.Stop();
-            if(IsVisible){rows[0].UpdateGoldStamp();if(DateTime.UtcNow>=next)LoadQuotes(false);timer.Start();}
+            if(IsVisible){Display();if(DateTime.UtcNow>=next)LoadQuotes(false);timer.Start();}
         };
     }
     public void Restyle(){
@@ -45,10 +46,15 @@ internal sealed class MarketsPage:Grid {
         Display();
     }
     void Hover(DateTime? at){foreach(var row in rows)row.Plot.Highlight(at);}
-    void Display(){
+    void Display(MarketRow changed=null){
         var end=rows.Max(row=>row.Feed.AxisEnd(period));
         if(end==DateTime.MinValue)end=MarketFeed.Beijing;
         var axis=new MarketAxis(period,end);
+        if(changed!=null&&displayed!=null&&displayed.Period==period&&displayed.End==axis.End){
+            changed.Display(displayed);
+            return;
+        }
+        displayed=axis;
         var title=Get<TextBlock>("SpanTitle");
         title.Text=period==0?axis.Start.ToString("MM-dd")+" 至 "+axis.End.ToString("MM-dd"):new[]{"","近一周","近一个月","近一年","近 3 小时"}[period];
         string format=axis.Intraday?"yyyy-MM-dd HH:mm":"yyyy-MM-dd";
@@ -61,7 +67,7 @@ internal sealed class MarketsPage:Grid {
     }
     async Task Update(int i,bool force){
         await rows[i].Feed.Refresh(force);
-        Display();
+        Display(rows[i]);
     }
     async void LoadQuotes(bool force){
         if(busy||!IsVisible)return;
@@ -150,9 +156,16 @@ internal sealed class MarketRow {
             gold=data;
             UpdateGoldStamp();
         }else{
-            stamp.Text=last.At.ToString(data.DailyOnly?"MM-dd 收盘":"MM-dd  HH:mm")+
-                (Feed.MinuteFailed?"  ·  分时未更新":Feed.HistoryFailed?"  ·  历史未更新":"");
-            stamp.Foreground=ColorKit.B(failed?"E4BB76":"98ADB0");
+            var now=MarketFeed.Beijing;
+            bool old=!data.DailyOnly&&now-last.At>=TimeSpan.FromMinutes(15);
+            string age=MarketFeed.QuoteAge(last.At,now);
+            stamp.Text=last.At.ToString(data.DailyOnly?"MM-dd 收盘":"MM-dd HH:mm")+
+                (Feed.MinuteFailed?"  ·  分时未更新":Feed.HistoryFailed?"  ·  历史未更新":old?"  ·  "+age+"前":"");
+            stamp.Foreground=ColorKit.B(failed||old||data.DailyOnly?"E4BB76":"98ADB0");
+            stamp.ToolTip=(index==1?"国际现货黄金 XAU/USD，美元/金衡盎司。\n":"")+
+                (data.DailyOnly?"当前只取得收盘价。":"5 分钟线，最新报价距今 "+age+"。休市或数据延迟均会产生间隔。")+
+                (Feed.MinuteFailed?"\n分时请求失败或时间早于已有报价，已保留原数据。":"")+
+                (Feed.HistoryFailed?"\n日线未更新。":"");
         }
         var basis=data.Reference;
         if(basis==null){

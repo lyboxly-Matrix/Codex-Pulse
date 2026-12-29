@@ -8,6 +8,8 @@ using System.Security.Cryptography;
 namespace Pulse {
 internal class Tuner {
     public string Note="",Backup="";
+    public bool Applied,Restored;
+    public DateTime AppliedAt;
     public Doctor Final;
     public readonly string FileName;
     static readonly UTF8Encoding Utf=new UTF8Encoding(false,true);
@@ -38,7 +40,7 @@ internal class Tuner {
         if(new DriveInfo(Path.GetPathRoot(FileName)).AvailableFreeSpace<16777216)throw new IOException("可用空间不足");
     }
     static bool Same(byte[] a,byte[] b){return a.SequenceEqual(b);}
-    internal string Replace(byte[] before,byte[] after,bool restore){
+    internal string Replace(byte[] before,byte[] after,bool restore,Func<bool> valid=null){
         Validate();
         string tag=DateTime.Now.ToString("yyyyMMddHHmmssfff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6);
         string backup=FileName+(restore?".pulse-revert-":".pulse-before-")+tag+"-"+Hash(after)+".bak",tmp=FileName+"."+tag+".tmp";
@@ -49,6 +51,7 @@ internal class Tuner {
             }
             try{
                 if(!Same(after,File.ReadAllBytes(tmp))||!Same(before,File.ReadAllBytes(FileName)))throw new IOException("校验失败");
+                if(valid!=null&&!valid())throw new OperationCanceledException();
                 File.Replace(tmp,FileName,backup);
             }finally{if(File.Exists(tmp)&&Same(after,File.ReadAllBytes(tmp)))File.Delete(tmp);}
         }
@@ -65,17 +68,22 @@ internal class Tuner {
             return f;
         }catch{return null;}
     }
-    public void Undo(){
+    public void Undo(string expected=null){
         string path=Restorable();
+        if(expected!=null&&path!=expected)path=null;
         if(path==null){Note="没有可安全撤销的优化，或配置已被其他程序修改。";return;}
         var current=File.ReadAllBytes(FileName);var old=File.ReadAllBytes(path);
         if(!path.EndsWith("-"+Hash(current)+".bak")||Change(Utf.GetString(old))!=Utf.GetString(current))throw new IOException("配置有变化");
         Replace(current,old,true);
+        Restored=true;Applied=false;
         Note="已还原原配置。下次完全退出并打开 ChatGPT 后生效。";
     }
-    public void Run(Probe p,Func<bool,Doctor> check,Action<string> progress){
+    public void Run(Probe p,Func<bool,Doctor> check,Action<string> progress,Func<bool> valid=null){
+        Applied=Restored=false;Backup="";AppliedAt=DateTime.MinValue;
+        if(p.Restricted){Note="对照请求受限，稍后再试。未改配置。";return;}
         progress("检测当前配置");Final=check(false);
         if(Final.Success==true){Note="官方握手成功，无需更改配置。";return;}
+        if(Final.HttpError){Note=Final.Result+"，请先核对账号、服务或网关。未改配置。";return;}
         if(Final.Success!=false){Note="缺少明确的握手结果，未改配置。";return;}
         if(!p.Proxy||!p.Tls.HasValue){Note="系统代理对照未通过，先排查网络入口。未改配置。";return;}
         Validate();
@@ -83,18 +91,32 @@ internal class Tuner {
         string before=Utf.GetString(original),after=Change(before);
         if(after==null){Note="配置布局无法安全编辑，未改配置。";return;}
         if(after==before){Note="已跟随系统代理，握手仍失败。建议检查代理节点和 WSS 支持。";return;}
-        progress("对照代理握手");
-        var trial=check(true);
-        if(trial.Success!=true||!trial.Hint.Contains("已开启")){Note="跟随系统代理未验证成功，保留原配置。";return;}
-        progress("备份并应用");Replace(original,Utf.GetBytes(after),false);
+        // A single failed handshake followed by one success may just be a
+        // transient outage. Alternate baseline and trial before any write.
+        for(int round=1;round<=2;round++){
+            if(valid!=null&&!valid()){Note="检测取消或网络已变化，未改配置。";return;}
+            progress("对照代理握手 "+round+"/2");
+            var trial=check(true);
+            if(trial.Success!=true||!trial.Hint.Contains("已开启")){Note="代理握手未连续通过，保留原配置。";return;}
+            if(round==1){
+                if(valid!=null&&!valid()){Note="检测取消或网络已变化，未改配置。";return;}
+                progress("再次核对原配置");Final=check(false);
+                if(Final.Success!=false||Final.HttpError){Note="原配置已恢复或结果不确定，未改配置。";return;}
+            }
+        }
+        progress("备份并应用");
+        try{Replace(original,Utf.GetBytes(after),false,valid);}
+        catch(OperationCanceledException){Note="检测取消或网络已变化，未改配置。";return;}
+        AppliedAt=DateTime.UtcNow;
         progress("复测新配置");
         try{
             Final=check(false);
-            if(Final.Success==true&&Final.Hint.Contains("已开启")){
-                Note="已备份并启用系统代理，复测 101。请重启 ChatGPT，右键优化可撤销。";return;
+            if(Final.Success==true&&Final.Hint.Contains("已开启")&&(valid==null||valid())&&Restorable()==Backup){
+                Applied=true;
+                Note="已备份并启用系统代理，复测 101。重启 Codex 后观察效果，右键可撤销。";return;
             }
         }catch{}
-        Undo();Note=Note.StartsWith("已还原")?"复测未通过，已自动还原原配置。":"配置又发生变化，未覆盖。请检查备份。";
+        Undo(Backup);Note=Restored?"复测未通过或网络有变化，已自动还原原配置。":"配置又发生变化，未覆盖。请检查备份。";
     }
 }
 }

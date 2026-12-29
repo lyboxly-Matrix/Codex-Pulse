@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -44,6 +43,14 @@ internal sealed class Period {
     public double?[] temperature_2m_min {get;set;}
     public double?[] temperature_2m_max {get;set;}
     public double?[] precipitation_probability_max {get;set;}
+    // The provider time-stamps these values at the END of each interval.
+    // The hourly table and 90-minute match assessment both use its START.
+    static double? Interval(double?[] values,int hour){
+        return values!=null&&hour>=0&&hour<values.Length-1?values[hour+1]:null;
+    }
+    public double? Rain(int hour){return Interval(precipitation,hour);}
+    public double? Chance(int hour){return Interval(precipitation_probability,hour);}
+    public double? Gust(int hour){return Interval(wind_gusts_10m,hour);}
 }
 internal sealed class Forecast {
     public NowData current {get;set;}
@@ -59,41 +66,78 @@ internal sealed class Forecast {
         int index=(localNow.Date-Stamp().Date).Days*24+localNow.Hour;
         return Math.Max(0,Math.Min(LastStart,index));
     }
-    public int Hour(){return Array.FindIndex(hourly.time,s=>String.CompareOrdinal(s,current.time)>0);}
+    static bool Valid(double? n,double min,double max){return n>=min&&n<=max;}
+    static double?[] Values(double?[] values,int size,double min,double max){
+        // A model can omit a variable. Keep its other observations and hazard
+        // reports, without interpreting a missing or invalid value as zero.
+        if(values==null||values.Length!=size)return new double?[size];
+        for(int i=0;i<size;i++)if(!Valid(values[i],min,max))values[i]=null;
+        return values;
+    }
+    static int?[] Codes(int?[] values,int size,bool day){
+        if(values==null||values.Length!=size)return new int?[size];
+        for(int i=0;i<size;i++)
+            if(day?values[i]!=0&&values[i]!=1:WeatherService.Condition(values[i])=="未知")values[i]=null;
+        return values;
+    }
     public void Validate(){
-        if(current==null||!current.temperature_2m.HasValue||!current.weather_code.HasValue||hourly==null||daily==null||
+        if(current==null||!Valid(current.temperature_2m,-120,80)||WeatherService.Condition(current.weather_code)=="未知"||hourly==null||daily==null||
            hourly.time==null||daily.time==null||Math.Abs((long)utc_offset_seconds)>50400)throw new InvalidDataException();
-        var t=Stamp();int h=Hour();
-        if(h<1||h+7>hourly.time.Length||daily.time.Length<5)throw new InvalidDataException();
-        foreach(var a in new Array[]{hourly.weather_code,hourly.is_day,hourly.temperature_2m,hourly.precipitation,hourly.precipitation_probability,hourly.apparent_temperature,hourly.wind_gusts_10m,hourly.wind_speed_10m,hourly.wind_direction_10m})
-            if(a==null||a.Length!=hourly.time.Length)throw new InvalidDataException();
-        foreach(var a in new Array[]{daily.weather_code,daily.temperature_2m_min,daily.temperature_2m_max,daily.precipitation_probability_max})
+        var t=Stamp();int h=hourly.time.Length,n=daily.time.Length;
+        if(h<120||n<5)throw new InvalidDataException();
+        foreach(var a in new Array[]{daily.temperature_2m_min,daily.temperature_2m_max})
             if(a==null||a.Length!=daily.time.Length)throw new InvalidDataException();
-        for(int i=0;i<5;i++)if(daily.time[i]!=t.AddDays(i).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)||
-            !daily.temperature_2m_min[i].HasValue||!daily.temperature_2m_max[i].HasValue)throw new InvalidDataException();
-        if(hourly.time.Length<120)throw new InvalidDataException();
-        for(int i=0;i<120;i++)if(hourly.time[i]!=t.Date.AddHours(i).ToString("yyyy-MM-dd'T'HH:00",CultureInfo.InvariantCulture))throw new InvalidDataException();
+        for(int i=0;i<n;i++)if(daily.time[i]!=t.AddDays(i).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)||
+            !Valid(daily.temperature_2m_min[i],-120,80)||!Valid(daily.temperature_2m_max[i],-120,80)||
+            daily.temperature_2m_min[i]>daily.temperature_2m_max[i])throw new InvalidDataException();
+        for(int i=0;i<h;i++)if(hourly.time[i]!=t.Date.AddHours(i).ToString("yyyy-MM-dd'T'HH:00",CultureInfo.InvariantCulture))throw new InvalidDataException();
+        if(!Valid(current.apparent_temperature,-160,140))current.apparent_temperature=null;
+        if(!Valid(current.relative_humidity_2m,0,100))current.relative_humidity_2m=null;
+        if(!Valid(current.wind_speed_10m,0,200))current.wind_speed_10m=null;
+        if(!Valid(current.wind_direction_10m,0,360))current.wind_direction_10m=null;
+        daily.weather_code=Codes(daily.weather_code,n,false);
+        daily.precipitation_probability_max=Values(daily.precipitation_probability_max,n,0,100);
+        hourly.weather_code=Codes(hourly.weather_code,h,false);
+        hourly.is_day=Codes(hourly.is_day,h,true);
+        hourly.temperature_2m=Values(hourly.temperature_2m,h,-120,80);
+        hourly.apparent_temperature=Values(hourly.apparent_temperature,h,-160,140);
+        hourly.precipitation=Values(hourly.precipitation,h,0,1000);
+        hourly.precipitation_probability=Values(hourly.precipitation_probability,h,0,100);
+        hourly.wind_gusts_10m=Values(hourly.wind_gusts_10m,h,0,200);
+        hourly.wind_speed_10m=Values(hourly.wind_speed_10m,h,0,200);
+        hourly.wind_direction_10m=Values(hourly.wind_direction_10m,h,0,360);
+    }
+    public int MissingHours(){
+        // Prefer a model with complete values for the visible 12 hours.
+        int missing=0,first=Stamp().Hour;
+        for(int i=first;i<first+12;i++){
+            if(!hourly.weather_code[i].HasValue||!hourly.temperature_2m[i].HasValue||
+               !hourly.apparent_temperature[i].HasValue||!hourly.wind_speed_10m[i].HasValue||
+               !hourly.wind_direction_10m[i].HasValue||!hourly.Rain(i).HasValue||
+               !hourly.Chance(i).HasValue||!hourly.Gust(i).HasValue)missing++;
+        }
+        return missing;
     }
 }
 internal sealed class WeatherRecord {
     public Place city {get;set;}
     public Forecast data {get;set;}
     public Forecast[] sources {get;set;}
-    public string Model(){return WeatherService.Labels[Array.FindIndex(sources,f=>f!=null)];}
+    public string Model(){return WeatherService.Labels[Array.IndexOf(sources,data)];}
     public int Count(){return sources.Count(f=>f!=null);}
 }
 internal static class WeatherService {
     public static readonly string[] Labels={"ECMWF IFS","NOAA GFS","DWD ICON"};
     static readonly string[] models={"ecmwf_ifs","gfs_global","icon_global"};
     static readonly HttpClient client=Create();
-    internal static readonly string Folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexPulse","Weather");
+    internal static readonly string Folder=Path.Combine(Paths.Data,"Weather");
     static readonly string cache=Path.Combine(Folder,"forecast-v2.json");
     static HttpClient Create(){
         // .NET Framework's DeflateWrapperStream rejects zlib-wrapped HTTP deflate.
         var h=new HttpClientHandler{AutomaticDecompression=DecompressionMethods.GZip,
             SslProtocols=System.Security.Authentication.SslProtocols.Tls12,UseCookies=false};
         var c=new HttpClient(h){Timeout=TimeSpan.FromSeconds(14),MaxResponseContentBufferSize=2097152};
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("CodexPulse/1.8 (+https://github.com/lyboxly-Matrix/Codex-Pulse)");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("CodexPulse/"+typeof(WeatherService).Assembly.GetName().Version.ToString(2)+" (+https://github.com/lyboxly-Matrix/Codex-Pulse)");
         return c;
     }
     public static Task<byte[]> Bytes(string url){return client.GetByteArrayAsync(url);}
@@ -120,24 +164,33 @@ internal static class WeatherService {
     }
     public static async Task<WeatherRecord> Read(Place city){
         Forecast[] src=await Task.WhenAll(models.Select(m=>ReadOne(city,m))).ConfigureAwait(false);
-        Forecast main=src.FirstOrDefault(f=>f!=null);
-        if(main==null)throw new InvalidDataException();
-        for(int i=0;i<src.Length;i++){
-            var f=src[i];if(f==null)continue;
-            if(f.utc_offset_seconds!=main.utc_offset_seconds||!main.daily.time.SequenceEqual(f.daily.time)||
-               !main.hourly.time.SequenceEqual(f.hourly.time)||Math.Abs((main.Stamp()-f.Stamp()).TotalMinutes)>30)src[i]=null;
+        return Align(city,src);
+    }
+    internal static WeatherRecord Align(Place city,Forecast[] src){
+        // Every member has a validated time grid. Pick the largest common
+        // 30-minute window, so a lagging first feed cannot veto two newer ones.
+        var groups=src.Where(f=>f!=null).Select(start=>src.Where(f=>f!=null&&
+            f.utc_offset_seconds==start.utc_offset_seconds&&f.daily.time[0]==start.daily.time[0]&&
+            f.Stamp()>=start.Stamp()&&(f.Stamp()-start.Stamp()).TotalMinutes<=30).ToArray());
+        var group=groups.OrderByDescending(g=>g.Length).ThenByDescending(g=>g.Min(f=>f.Stamp())).FirstOrDefault();
+        if(group==null)throw new InvalidDataException();
+        var main=group.OrderBy(f=>f.MissingHours()).First();
+        return new WeatherRecord{city=city,data=main,sources=src.Select(f=>group.Contains(f)?f:null).ToArray()};
+    }
+    internal static WeatherRecord ParseCache(string json){
+        var r=new JavaScriptSerializer().Deserialize<WeatherRecord>(json);
+        if(r==null||r.city==null||!r.city.Valid()||r.sources==null||r.sources.Length!=models.Length)throw new InvalidDataException();
+        for(int i=0;i<r.sources.Length;i++){
+            try{if(r.sources[i]!=null)r.sources[i].Validate();}
+            catch(InvalidDataException){r.sources[i]=null;}
+            catch(FormatException){r.sources[i]=null;}
+            catch(ArgumentException){r.sources[i]=null;}
         }
-        return new WeatherRecord{city=city,data=main,sources=src};
+        return Align(r.city,r.sources);
     }
     public static WeatherRecord Restore(){
         try{
-            if(File.Exists(cache)&&new FileInfo(cache).Length<200000){
-                var r=new JavaScriptSerializer().Deserialize<WeatherRecord>(File.ReadAllText(cache));
-                if(r.city.Valid()&&r.sources.Length==3){
-                    foreach(var f in r.sources)if(f!=null)f.Validate();
-                    r.data=r.sources.First(f=>f!=null);return r;
-                }
-            }
+            if(File.Exists(cache)&&new FileInfo(cache).Length<200000)return ParseCache(File.ReadAllText(cache));
         }catch{}
         return new WeatherRecord{city=Wuxi()};
     }
@@ -145,7 +198,8 @@ internal static class WeatherService {
     public static bool Save(WeatherRecord r){
         try{
             Directory.CreateDirectory(Folder);
-            File.WriteAllText(cache+".tmp",new JavaScriptSerializer().Serialize(r));
+            // data already exists inside sources. Older v2 readers reconstruct it.
+            File.WriteAllText(cache+".tmp",new JavaScriptSerializer().Serialize(new {city=r.city,sources=r.sources}));
             if(File.Exists(cache))File.Replace(cache+".tmp",cache,null);else File.Move(cache+".tmp",cache);
             return true;
         }catch{return false;}
