@@ -39,7 +39,7 @@ public partial class PanelWindow {
             CornerRadius=new CornerRadius(10),Padding=new Thickness(7),BorderThickness=new Thickness(1),Child=list};
         var fly=popup=new Popup{PlacementTarget=anchor,Placement=PlacementMode.Bottom,HorizontalOffset=-90,
             Child=panel,AllowsTransparency=true,StaysOpen=false,PopupAnimation=PopupAnimation.Fade};
-        var items=new Button[Themes.All.Length];
+        var items=new Button[Themes.All.Length+1];
         foreach(var item in Themes.All){
             Skin choice=item;
             bool selected=skin==choice;
@@ -64,7 +64,15 @@ public partial class PanelWindow {
             button.Click+=(s,e)=>{fly.IsOpen=false;SwitchTheme(choice);StudioAnchor("Theme").Focus();};
             list.Children.Add(button);
         }
+        list.Children.Add(new Border{Height=1,Background=Glass.Wash(50),Margin=new Thickness(9,6,9,6)});
+        var pondButton=items[Themes.All.Length]=PondButton();
+        pondButton.Click+=(s,e)=>{fly.IsOpen=false;OpenPond();};
+        list.Children.Add(pondButton);
         panel.PreviewKeyDown+=(s,e)=>{
+            if(e.Key==Key.K&&Keyboard.Modifiers==ModifierKeys.Control){
+                if(!e.IsRepeat){fly.IsOpen=false;OpenPond();}
+                e.Handled=true;return;
+            }
             if(e.Key==Key.Escape){fly.IsOpen=false;anchor.Focus();}
             else if(e.Key==Key.Up||e.Key==Key.Down){
                 int i=Array.FindIndex(items,b=>b.IsKeyboardFocusWithin);

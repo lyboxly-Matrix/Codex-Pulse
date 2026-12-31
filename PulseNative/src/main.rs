@@ -7,6 +7,7 @@ mod football;
 mod frame;
 mod inventory;
 mod journal;
+mod koi;
 mod markets;
 mod month;
 mod netpage;
@@ -100,6 +101,8 @@ extern "system" {
     ) -> H;
     fn ShowWindow(hwnd: H, how: i32) -> i32;
     fn SetForegroundWindow(h: H) -> i32;
+    fn SetFocus(h: H) -> H;
+    fn ReleaseCapture() -> i32;
     fn SetWindowPos(h: H, after: H, x: i32, y: i32, w: i32, hh: i32, f: u32) -> i32;
     fn GetWindowRect(h: H, r: &mut Rect) -> i32;
     fn GetClientRect(h: H, r: &mut Rect) -> i32;
@@ -207,6 +210,7 @@ struct Desktop {
     frame: frame::Frame,
     tracking: bool,
     closing: bool,
+    restore_mini: bool,
 }
 impl Desktop {
     fn target(&self, x: f32, y: f32) -> Option<(i32, String)> {
@@ -222,9 +226,14 @@ impl Desktop {
         }
         let dpi = self.dpi;
         let mut c = Canvas::new(self.app.theme, dpi, self.mx, self.my);
-        self.app.draw(&mut c, w as f32 / dpi, h as f32 / dpi);
-        if !self.app.mini {
-            c.scene.tab = frame::cacheable_page(self.app.page, w, h);
+        if koi::showing() {
+            // Until the child covers the client area, show a quiet backdrop.
+            c.rect(0., 0., w as f32 / dpi, h as f32 / dpi, 0., 0xff143d3b, 0);
+        } else {
+            self.app.draw(&mut c, w as f32 / dpi, h as f32 / dpi);
+            if !self.app.mini {
+                c.scene.tab = frame::cacheable_page(self.app.page, w, h);
+            }
         }
         self.hits = c.hits;
         self.frame
@@ -275,6 +284,10 @@ impl Desktop {
             self.resize(h, true);
         }
         match id {
+            "koi" => {
+                PostMessageW(h, koi::OPEN, 0, 0);
+                return;
+            }
             "close" => {
                 PostMessageW(h, 16, 0, 0);
                 return;
@@ -321,7 +334,136 @@ impl Desktop {
     }
 }
 thread_local! {static DESK:RefCell<Option<Desktop>>=const{RefCell::new(None)};}
+unsafe fn leave_pond(h: H, error: Option<&str>) {
+    koi::close(h);
+    DESK.with(|s| {
+        if let Ok(mut cell) = s.try_borrow_mut() {
+            if let Some(d) = cell.as_mut() {
+                if std::mem::take(&mut d.restore_mini) {
+                    d.app.mini = true;
+                    d.resize(h, true);
+                }
+                if let Some(reason) = error {
+                    d.app.message = reason.into();
+                    d.app.message_end = now() + 6;
+                }
+                d.app.tick(IsIconic(h) == 0 && IsWindowVisible(h) != 0);
+            }
+        }
+    });
+    SetFocus(h);
+    InvalidateRect(h, 0, 0);
+}
+
+unsafe fn enter_pond(h: H) {
+    if koi::active(h) {
+        koi::focus(h);
+        return;
+    }
+    let enter = DESK.with(|s| {
+        let mut cell = s.try_borrow_mut().ok()?;
+        let d = cell.as_mut()?;
+        if d.closing {
+            return None;
+        }
+        d.app.menu = 0;
+        d.restore_mini = d.app.mini;
+        if d.app.mini {
+            d.app.mini = false;
+            d.resize(h, true);
+        }
+        d.down = None;
+        d.hits.clear();
+        d.wheel = Wheel::default();
+        d.mx = -1.;
+        d.my = -1.;
+        d.render.release_banner();
+        d.frame = frame::Frame::default();
+        Some(())
+    });
+    if enter.is_some() {
+        if let Err(reason) = koi::open(h) {
+            leave_pond(h, Some(reason));
+        }
+        InvalidateRect(h, 0, 0);
+    }
+}
+
+unsafe fn pond_command(h: H, cmd: usize) {
+    if !koi::active(h) {
+        return;
+    }
+    match cmd {
+        1 => leave_pond(h, None),
+        2 => {
+            let tray = DESK.with(|s| {
+                s.try_borrow().ok().is_some_and(|d| d.as_ref().is_some_and(|v| v.tray))
+            });
+            ShowWindow(h, if tray { 0 } else { 6 });
+        }
+        3 => {
+            ShowWindow(h, if IsZoomed(h) != 0 { 9 } else { 3 });
+        }
+        4 => {
+            let mut cursor = [0, 0];
+            if GetCursorPos(&mut cursor) != 0 {
+                ReleaseCapture();
+                let pt = (cursor[0] as u16 as H) | ((cursor[1] as u16 as H) << 16);
+                PostMessageW(h, 0xa1, 2, pt); // WM_NCLBUTTONDOWN, HTCAPTION
+            }
+        }
+        5 => {
+            PostMessageW(h, 0x10, 0, 0);
+        }
+        6 => leave_pond(h, Some("清溪锦鲤不可用，请检查 Pond 和 WebView2。")),
+        7 => koi::ready(h),
+        _ => {}
+    }
+}
+
 unsafe extern "system" fn window(h: H, m: u32, w: usize, l: H) -> H {
+    if m == koi::OPEN {
+        enter_pond(h);
+        return 0;
+    }
+    if m == koi::COMMAND {
+        pond_command(h, w);
+        return 0;
+    }
+    if m == 0x100 && w == 75 && GetKeyState(17) < 0 && GetKeyState(18) >= 0 {
+        if l & (1 << 30) == 0 {
+            if koi::active(h) {
+                leave_pond(h, None);
+            } else {
+                enter_pond(h);
+            }
+        }
+        return 0;
+    }
+    if koi::active(h) {
+        match m {
+            0x02 => koi::close(h),
+            0x07 => {
+                koi::focus(h);
+                return 0;
+            }
+            0x10 => leave_pond(h, None),
+            0x18 | 0x47 => {
+                // DefWindowProc forwards WM_WINDOWPOSCHANGED to WM_SIZE/WM_MOVE.
+                let rc = DefWindowProcW(h, m, w, l);
+                koi::resize(h);
+                return rc;
+            }
+            0x05 => koi::resize(h),
+            0x100 if w == 27 => {
+                leave_pond(h, None);
+                return 0;
+            }
+            // While loading or regaining focus, keep the old page inert.
+            0x100..=0x103 | 0x200..=0x20e | 0x2a3 => return 0,
+            _ => {}
+        }
+    }
     if m == 0x83 {
         return 0;
     }
@@ -379,6 +521,7 @@ unsafe extern "system" fn window(h: H, m: u32, w: usize, l: H) -> H {
             }
         });
         SetWindowPos(h, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14);
+        koi::resize(h);
         InvalidateRect(h, 0, 0);
         return 0;
     }
@@ -479,7 +622,7 @@ unsafe extern "system" fn window(h: H, m: u32, w: usize, l: H) -> H {
                         return Some(11);
                     }
                 }
-                if py
+                if !koi::active(h) && py
                     < if d.app.theme.studio() && !d.app.mini {
                         66.
                     } else {
@@ -577,7 +720,7 @@ unsafe extern "system" fn window(h: H, m: u32, w: usize, l: H) -> H {
                 let time = now();
                 if time != d.last {
                     d.last = time;
-                    let visible = IsIconic(h) == 0 && IsWindowVisible(h) != 0;
+                    let visible = !koi::active(h) && IsIconic(h) == 0 && IsWindowVisible(h) != 0;
                     d.app.tick(visible);
                     if d.app.mini || !matches!(d.app.page, 1 | 6) {
                         d.render.expire_banner();
@@ -636,6 +779,7 @@ fn main() {
         std::process::exit(1)
     }
     let args: Vec<String> = env::args().collect();
+    let start_pond = args.iter().any(|a| a == "--koi");
     let arg = |name: &str| {
         args.iter()
             .position(|s| s == name)
@@ -654,6 +798,9 @@ fn main() {
         let existing = FindWindowW(cls.as_ptr(), 0);
         if existing != 0 && capture.is_none() {
             PostMessageW(existing, 0x8022, 0, 0);
+            if start_pond {
+                PostMessageW(existing, koi::OPEN, 0, 0);
+            }
             return;
         }
         let dpi = GetDpiForSystem() as f32 / 96.;
@@ -686,6 +833,7 @@ fn main() {
             frame: frame::Frame::default(),
             tracking: false,
             closing: false,
+            restore_mini: false,
         };
         if let Some(path) = capture {
             let mut desk = desk;
@@ -699,7 +847,8 @@ fn main() {
             let h = (dh * scale).round() as i32;
             if let Some(steps) = arg("--actions") {
                 for step in steps.split(',') {
-                    desk.app.action(desk.app.page as i32, step);
+                    let page = if step == "theme" { -1 } else { desk.app.page as i32 };
+                    desk.app.action(page, step);
                     desk.app.tick(true);
                 }
             }
@@ -734,7 +883,7 @@ fn main() {
             0x40000,
             cls.as_ptr(),
             wide("Codex Pulse").as_ptr(),
-            0x800f0000u32,
+            0x820f0000u32, // WS_CLIPCHILDREN protects the optional pond child.
             (sw - ww) / 2,
             (sh - hh) / 2 - 20,
             ww,
@@ -758,12 +907,48 @@ fn main() {
         }
         SetTimer(h, 1, 250, 0);
         ShowWindow(h, 5);
+        if start_pond {
+            PostMessageW(h, koi::OPEN, 0, 0);
+        }
         let mut msg = [0u64; 8];
         while GetMessageW(msg.as_mut_ptr(), 0, 0, 0) > 0 {
             TranslateMessage(msg.as_ptr());
             DispatchMessageW(msg.as_ptr());
         }
+        koi::shutdown(h);
         DESK.with(|s| s.take());
+    }
+}
+
+#[test]
+fn koi_is_a_separate_palette_action_in_every_theme_and_size() {
+    let mut app = App::new();
+    app.page = 2;
+    for theme in ui::THEMES {
+        app.theme = theme;
+        for mini in [false, true] {
+            app.mini = mini;
+            let (w,h) = app.dimensions();
+            for menu in [0,1,2,3] {
+                app.menu = menu;
+                let mut c = Canvas::new(theme, 1.75, -1., -1.);
+                app.draw(&mut c,w,h);
+                let koi: Vec<_> = c.hits.iter().filter(|hit|hit.id=="koi").collect();
+                if menu != 1 {
+                    assert!(koi.is_empty());
+                    continue;
+                }
+                assert_eq!(koi.len(),1);
+                let row = koi[0];
+                assert!(row.x>=0. && row.y>=0. && row.x+row.w<=w && row.y+row.h<=h);
+                let mut skins = 0;
+                for hit in c.hits.iter().filter(|hit|hit.id.starts_with("skin:")) {
+                    assert!(hit.y+hit.h<=row.y);
+                    skins += 1;
+                }
+                assert_eq!(skins,ui::THEMES.len());
+            }
+        }
     }
 }
 

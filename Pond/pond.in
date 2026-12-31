@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16413e">
+<title>清溪 · 观鱼</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}html,body{margin:0;overflow:hidden;height:100%;background:#16413e;font:14px/1.5 "Microsoft YaHei UI",system-ui,sans-serif;color:#f8fffb}
+canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-touch-callout:none;cursor:crosshair;outline:none}
+#surface{position:fixed;inset:0;pointer-events:none}
+nav{position:fixed;top:max(env(safe-area-inset-top),clamp(16px,1.55vw,34px));right:max(env(safe-area-inset-right),clamp(16px,1.8vw,40px));display:flex;gap:clamp(12px,1.5vw,28px);transition:opacity .85s;align-items:center}
+.idle nav{opacity:0;pointer-events:none}.idle canvas{cursor:none}
+button{color:inherit;display:grid;place-items:center;cursor:pointer;background:#09252252;border:1px solid #fff9;border-radius:50%;width:clamp(42px,3.8vw,64px);aspect-ratio:1;backdrop-filter:blur(8px);transition:background .25s,transform .25s;box-shadow:0 2px 14px #021d1918;padding:0}
+button:hover,button[aria-expanded=true]{background:#102e2aaa;transform:scale(1.05)}button:active{transform:scale(.94)}button:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:4px}
+svg{width:50%;height:50%;stroke:currentColor;fill:none;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 3px #0027)}
+section{position:absolute;top:calc(100% + 16px);right:0;background:#082a27db;box-shadow:0 10px 38px #03191832;border:1px solid #ffffff47;border-radius:20px;backdrop-filter:blur(24px);width:min(288px,calc(100vw - 32px));padding:21px 24px 19px;max-height:calc(100dvh - 94px);overflow:auto}
+label{display:flex;align-items:center;justify-content:space-between;font-size:14px;letter-spacing:1px}output{color:#d8f6ea;font-variant-numeric:tabular-nums;letter-spacing:0}
+input{display:block;margin:7px 0 16px;width:100%;height:20px;accent-color:#e4f8e9;cursor:pointer}
+fieldset{margin:0 0 15px;border:none;padding:0;min-width:0}
+legend{padding:0;letter-spacing:1px}
+.modes{display:flex;padding:3px;background:#0017145e;border-radius:11px;margin-top:8px;gap:2px}
+.modes button{flex:1;background:none;border:none;backdrop-filter:none;box-shadow:none;border-radius:8px;font:inherit;font-size:13px;height:32px;width:auto;aspect-ratio:auto}
+.modes button[aria-pressed=true]{color:#102d29;background:#d3ede4}
+.modes button:hover:not([aria-pressed=true]){background:#ffffff1a}
+.natural{font-size:13px;color:#dfede8;cursor:pointer}
+.natural input{margin:0;width:17px;height:17px}
+.gestures{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;color:#c5ded7;font-size:12px;padding-top:13px;border-top:1px solid #fcfffe28;margin:17px 0 0}
+.gestures b{font-weight:500;color:#fcfffd;margin-right:8px}
+#reset{font:inherit;font-size:13px;width:auto;aspect-ratio:auto;background:none;border:none;box-shadow:none;margin:12px auto 0;color:#c1dfd5;backdrop-filter:none;padding:3px}
+#reset:hover{color:white}#error{position:fixed;top:45%;text-align:center;width:100%;pointer-events:none}
+@media(max-width:600px){nav{gap:10px}button{width:40px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@@PULSECSS@@
+</style>
+<canvas id="pool" role="application" aria-label="清溪锦鲤。轻点唤鱼，慢移跟随，快划惊鱼，长按投喂。Enter 唤鱼，Shift 加 Enter 投喂，空格暂停，F 全屏，M 切换水声。" tabindex="0"></canvas>
+<canvas id="surface" aria-hidden="true"></canvas>
+<nav aria-label="观赏控制">
+<button id="sound" aria-label="打开水声"></button>
+<button id="pause" aria-label="暂停"></button>
+<button id="prefs" aria-label="调节鱼群和水面" aria-expanded="false" aria-controls="panel"></button>
+<button id="full" aria-label="全屏"></button>
+<section id="panel" hidden>
+<label for="scale">锦鲤大小<output id="sizeVal" for="scale"></output></label><input id="scale" type="range" min="30" max="105" step="5" value="60">
+<label for="count">锦鲤数量<output id="num"></output></label><input id="count" type="range" min="1" max="12" value="6">
+<label for="rate">游动速度<output id="speed"></output></label><input id="rate" type="range" min="35" max="165" step="5" value="100">
+<label for="flow">水面波动<output id="strength"></output></label><input id="flow" type="range" min="0" max="100" step="5" value="45">
+<fieldset><legend>水面光线</legend>
+<div class="modes">
+<button data-mode="auto" title="跟随电脑时间">自动</button>
+<button data-mode="dawn">晨光</button>
+<button data-mode="day">白昼</button>
+<button data-mode="dusk">夕照</button>
+<button data-mode="night">月色</button>
+</div></fieldset>
+<label class="natural">树影、落叶与气泡<input type="checkbox" id="nature" checked></label>
+<p class="gestures"><span><b>轻点</b>唤鱼</span><span><b>长按</b>投喂</span><span><b>慢移</b>跟随</span><span><b>快划</b>惊鱼</span></p>
+<button id="reset">恢复默认</button>
+</section>
+</nav>
+<div role="status" id="error"></div>
+<script>
+'use strict';
+const wallpaper=location.hash==='#wallpaper';
+const assets=['data:image/png;base64,@@BED@@','data:image/png;base64,@@FISH@@','data:image/png;base64,@@SILK@@','data:image/png;base64,@@GLASS@@'];
+@@SIM@@
+@@WATER@@
+@@RENDER@@
+@@UI@@
+</script></html>

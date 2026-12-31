@@ -831,14 +831,21 @@ impl App {
         );
         if self.menu != 0 {
             c.hit(0., 0., w, h, "cancel");
+            let compact = self.mini && self.menu == 1;
             let height = if self.menu == 3 {
                 58.
             } else if self.menu == 2 {
                 320.
+            } else if compact {
+                96.
             } else {
-                240.
+                286.
             };
-            let x = (w - if self.menu == 2 { 440. } else { 367. }).max(6.);
+            let x = if self.mini {
+                6.
+            } else {
+                (w - if self.menu == 2 { 440. } else { 367. }).max(6.)
+            };
             let y: f32 = if self.mini {
                 5.
             } else if self.theme.studio() {
@@ -848,16 +855,7 @@ impl App {
             };
             let y = if self.mini { y } else { y.min(h - height - 6.) };
             let width = if self.mini { w - 12. } else { 204. };
-            let compact = self.mini && self.menu == 1;
-            c.rect(
-                x,
-                y,
-                width,
-                if compact { 96. } else { height },
-                13.,
-                p.panel,
-                p.accent,
-            );
+            c.rect(x, y, width, height, 13., p.panel, p.accent);
             if self.menu == 3 {
                 c.text(
                     x + 6.,
@@ -893,16 +891,12 @@ impl App {
                     } else {
                         self.choice & (1 << i) != 0
                     };
-                    let a = x + 8. + if compact { (i % 2) as f32 * 149. } else { 0. };
-                    let b = y
-                        + 7.
-                        + if compact {
-                            (i / 2) as f32 * 28.
-                        } else {
-                            i as f32 * 38.
-                        };
-                    let bw = if compact { 146. } else { 188. };
-                    let bh = if compact { 26. } else { 34. };
+                    let (a, b, bw, bh) = if compact {
+                        let col = (width - 16.) / 2.;
+                        (x + 8. + (i % 2) as f32 * col, y + 4. + (i / 2) as f32 * 21., col - 3., 20.)
+                    } else {
+                        (x + 8., y + 7. + i as f32 * 38., 188., 34.)
+                    };
                     if active || c.hover(a, b, bw, bh) {
                         c.rect(
                             a,
@@ -946,7 +940,33 @@ impl App {
                         format!("{}:{i}", if self.menu == 1 { "skin" } else { "tile" }),
                     );
                 }
-                if self.menu == 2 {
+                if self.menu == 1 {
+                    // This is a temporary view, separate from the six saved themes.
+                    let row = y + if compact { 71. } else { 245. };
+                    let bh = if compact { 21. } else { 34. };
+                    let a = x + 8.;
+                    let bw = width - 16.;
+                    let mid = row + bh / 2.;
+                    let divider = row - if compact { 3. } else { 7. };
+                    c.line(a + 4., divider, a + bw - 4., divider, p.line, 1.);
+                    if c.hover(a, row, bw, bh) {
+                        c.rect(a, row, bw, bh, 8., p.wash, p.line);
+                    }
+                    let cx = a + 18.;
+                    c.circle(cx, mid, 8., 0xff148d91, 0x7affffff);
+                    c.chart(
+                        &[(cx - 4., mid + 3.), (cx - 1., mid), (cx + 1., mid - 1.5)],
+                        0.,
+                        0xffeffffa,
+                        2.,
+                    );
+                    c.circle(cx + 2., mid - 2., 2.4, 0xffffa05b, 0);
+                    c.line(cx - 3., mid + 2., cx - 2., mid + 5., 0xffeffffa, 1.4);
+                    c.line(cx - 3., mid + 2., cx - 6., mid + 1., 0xffeffffa, 1.4);
+                    c.text(a + 34., row, bw - 99., bh, "清溪锦鲤", 13., p.fg, false, -1);
+                    c.text(a + bw - 64., row, 54., bh, "Ctrl+K", 11.5, p.muted, false, 1);
+                    c.hit(a, row, bw, bh, "koi");
+                } else if self.menu == 2 {
                     c.button(
                         x + 8.,
                         y + 239.,

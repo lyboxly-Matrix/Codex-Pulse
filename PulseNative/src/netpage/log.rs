@@ -10,7 +10,9 @@ use std::{
     path::{Path, PathBuf},
 };
 type Db = usize;
-#[link(name = "winsqlite3")]
+// Some MinGW distributions omit the Windows SQLite import library.
+#[cfg_attr(target_env = "gnu", link(name = "winsqlite3", kind = "raw-dylib"))]
+#[cfg_attr(not(target_env = "gnu"), link(name = "winsqlite3"))]
 extern "C" {
     fn sqlite3_open_v2(file: *const i8, db: *mut Db, flags: i32, vfs: usize) -> i32;
     fn sqlite3_close(db: Db) -> i32;

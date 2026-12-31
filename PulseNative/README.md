@@ -1,6 +1,10 @@
-# Codex Pulse 2.0.0-native.7
+# Codex Pulse 2.0.0-native.8
 
 这是可独立运行的 Windows x64 原生 Rust 版。窗口、输入、文字、图标、图表和业务逻辑都由 Rust 实现。使用 Windows 自带的 Win32、GDI+、WinHTTP、WinSQLite、DPAPI 等系统接口。无需安装 .NET、WebView2、Rust 或额外的图形运行库。图标、天气照片、壁纸和历法数据内嵌于 EXE。没有将旧程序或界面截图打进程序。
+
+## 清溪锦鲤
+
+调色板下方新增[清溪锦鲤](../Pond/README.md)。按 **Ctrl+K** 切换，或使用启动参数 `--koi` 直接观鱼。返回后保留原主题与同屏布局。发布包把组件嵌入 EXE，首次打开鱼缸时在数据目录中准备组件并加载 Edge WebView2。自行构建时如需内嵌，请先按[组件构建说明](../Pond/README.md)设置 `PULSE_POND_DIR`。
 
 ## 使用和回退
 

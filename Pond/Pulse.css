@@ -1,0 +1,71 @@
+nav.pulse {
+  --size: clamp(38px, 3.2vw, 46px);
+  --gap: clamp(8px, 1vw, 14px);
+  --edge: clamp(12px, 1.4vw, 24px);
+  --top: max(env(safe-area-inset-top), var(--edge));
+  --right: max(env(safe-area-inset-right), var(--edge));
+  --left: max(env(safe-area-inset-left), var(--edge));
+  inset: 0 0 auto;
+  padding: var(--top) var(--right) 0 var(--left);
+  gap: var(--gap);
+  user-select: none;
+  cursor: grab;
+}
+nav.pulse > button, nav.pulse .window-buttons {
+  flex: none;
+  height: var(--size);
+  background: #06292580;
+  border: 1px solid #f0fff58a;
+}
+nav.pulse > button { width: var(--size); }
+nav.pulse > button:is(:hover, [aria-expanded=true]) { background: #0a312ddd; }
+nav.pulse #back { margin-right: auto; }
+nav.pulse #back svg { width: 57%; height: 57%; stroke-width: 1.85; }
+nav.pulse .window-buttons {
+  display: flex;
+  margin-left: var(--gap);
+  border-radius: 999px;
+  overflow: hidden;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 14px #021d1918;
+}
+nav.pulse .window-buttons button {
+  width: var(--size);
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+  transform: none;
+}
+nav.pulse .window-buttons svg { width: 46%; height: 46%; stroke-width: 1.7; }
+nav.pulse .window-buttons button:hover { background: #ffffff29; }
+nav.pulse .window-buttons #close:hover { background: #be3939; }
+nav.pulse .window-buttons button:focus-visible { outline-offset: -4px; border-radius: 50%; }
+nav.pulse #panel {
+  top: calc(100% + 10px);
+  right: var(--right);
+  width: min(288px, 100vw - var(--left) - var(--right));
+  max-height: calc(100dvh - var(--top) - var(--size) - 22px - env(safe-area-inset-bottom));
+  cursor: auto;
+}
+/* A tap over hidden window controls should only reveal them. */
+.idle nav.pulse { pointer-events: auto; cursor: none; }
+.idle nav.pulse > * { pointer-events: none; }
+@media (max-width: 450px) {
+  nav.pulse {
+    --size: min(11vw, 40px);
+    --gap: min(1.5vw, 7px);
+    --edge: min(3vw, 12px);
+  }
+  nav.pulse #panel { padding: 14px; }
+}
+@media (max-width: 285px) {
+  nav.pulse .modes { flex-wrap: wrap; }
+  nav.pulse .modes button { flex-basis: 30%; }
+  nav.pulse .gestures { grid-template-columns: 1fr; }
+}
+@media (max-height: 200px) {
+  nav.pulse { --size: min(10vw, 30px); --edge: 6px; }
+}

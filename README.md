@@ -4,10 +4,18 @@ Windows x64 原生 Rust 桌面工具。打开后优先显示 Codex 重连趋势�
 
 **[下载托盘版 ZIP](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest/download/Codex-Pulse-windows-x64.zip)** · [下载单文件 EXE](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest/download/Codex-Pulse.exe) · [发布记录与校验值](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest) · [Rust 源码与构建说明](PulseNative/README.md)
 
+## 清溪锦鲤
+
+点调色板下方的「清溪锦鲤」或按 **Ctrl+K**，即可在主窗口内观鱼。轻点唤鱼、慢移跟随、快划惊鱼、长按投喂。按 **Esc** 或点返回箭头回到之前的页面。原有主题和同屏选择都保留。
+
+原生版的 ZIP 和 EXE 均含[鱼缸组件](Pond/README.md)，首次观鱼时加载 Edge WebView2 运行时。可加启动参数 `--koi` 直接进入。默认启动仍显示原来的工作页面。
+
+![清溪锦鲤窗口](docs/koi.png)
+
 ## 运行与更新
 
 - **托盘常驻**　将 ZIP 完整解压到自己可写的固定目录，保留 `outputs\Codex Pulse.exe` 的目录名和文件名。运行后点最小化进入通知区域，点托盘图标恢复，点关闭退出。需要登录时自动打开，可在标题栏打开「开机自启」。不要从压缩包内运行。
-- **单文件运行**　直接运行 `Codex-Pulse.exe` 时，最小化会保留任务栏按钮。两个下载包内的程序相同，托盘行为取决于路径。无需另装 .NET、WebView2 或 Rust。
+- **单文件运行**　直接运行 `Codex-Pulse.exe` 时，最小化会保留任务栏按钮。两个下载包内的程序相同，托盘行为取决于路径。常规页面无需安装 .NET、WebView2 或 Rust。
 - **更新**　先退出旧进程，备份程序与数据，再在原路径替换 EXE。Rust 数据保存在程序旁的 `数据` 目录，更换目录前请先退出，并随程序复制完整数据目录。已在其他位置启用登录启动的用户，请先关闭旧开关，避免启动旧版。
 - **从 WPF 迁移**　首次使用时，若新目录没有对应文件，程序会尝试读取当前 Windows 账户的旧偏好、天气、历史及加密持仓。两个版本不双向同步。保留原目录和程序备份，确认数据完整后再停用旧版。
 
@@ -28,4 +36,4 @@ Windows x64 原生 Rust 桌面工具。打开后优先显示 Codex 重连趋势�
 
 当前 Rust 版位于 [PulseNative](PulseNative)。在 D 盘源码目录使用 PowerShell 运行 `.\PulseNative\Build.ps1`，需要 Windows x64 MSVC 工具链与 Windows SDK，详见[构建说明](PulseNative/README.md#重新构建)。开发和截图须使用隔离数据目录和 `--no-tray`。
 
-根目录的 C#、XAML 和 `Build.ps1` 保留给 WPF 版。[WPF 文档](README-WPF.md) · [WPF v1.18.0 下载](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/tag/v1.18.0)
+根目录的 C#、XAML 和 `Build.ps1` 保留给 WPF 版。[WPF 文档](README-WPF.md) · [WPF 1.19.0 兼容包](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/download/v2.0.0-native.8/Codex-Pulse-WPF-windows-x64.zip)

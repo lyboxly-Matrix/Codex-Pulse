@@ -20,7 +20,7 @@ using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("Codex Pulse")]
 [assembly:AssemblyDescription("Codex 网络监视器、天气、万年历、持仓与市场行情")]
-[assembly:AssemblyVersion("1.18.0.0")]
+[assembly:AssemblyVersion("1.19.0.0")]
 namespace Pulse {
 internal static class Program {
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -124,7 +124,7 @@ public partial class PanelWindow:Window {
         var flags=Environment.GetCommandLineArgs();
         if(flags.Contains("--prism"))skin=Skin.Prism;
         if(flags.Contains("--abyss"))skin=Skin.Abyss;
-        InitGlass();InitWorkspace();
+        InitGlass();InitPond();InitWorkspace();
         if(StudioSkin.Is(skin))FitStudio(true);
         LoadSkin();
         if(startGold||flags.Contains("--prism")||flags.Contains("--abyss"))SaveTheme();
@@ -139,10 +139,12 @@ public partial class PanelWindow:Window {
             cm.MenuItems.Add("万年历",(a,b)=>{Reveal();ShowPages(Pages.Calendar);});
             cm.MenuItems.Add("我的持仓",(a,b)=>{Reveal();ShowPages(Pages.Stocks);});
             cm.MenuItems.Add("市场行情",(a,b)=>{Reveal();ShowPages(Pages.Markets);});
+            cm.MenuItems.Add("清溪锦鲤",(a,b)=>{Reveal();OpenPond();});
             cm.MenuItems.Add("深度检测",(a,b)=>{Reveal();ShowPages(Pages.Network);Start(1);});
             cm.MenuItems.Add("退出",(a,b)=>Close());tray.ContextMenu=cm;
             try{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged+=AddressChanged;}catch{}
             ShowTab(tab);Rate();Loop();
+            if(flags.Contains("--koi"))OpenPond();
         };
         SizeChanged+=(s,e)=>ShowClock();
         StateChanged+=(s,e)=>{
@@ -170,7 +172,7 @@ public partial class PanelWindow:Window {
     }
     void SyncCaption(){
         CaptionPages();
-        Btn("Theme").ToolTip="切换主题 · "+Themes.Title(skin);
+        Btn("Theme").ToolTip="切换主题 · "+Themes.Title(skin)+"  /  清溪锦鲤 (Ctrl+K)";
         Btn("Motion").ToolTip=still?"继续动效，监测保持运行":skin==Skin.Gold?"暂停金色波形，监测继续":skin==Skin.Matrix?"暂停数字雨和光效，监测继续":"暂停波形，监测继续";
         Get<TextBlock>("Wordmark").FontSize=mini?13:matrix?16:15;
         Btn("Shrink").Content=mini?"\uE8A9":"\uE8A7";
@@ -325,7 +327,7 @@ public partial class PanelWindow:Window {
     void Txt(string n,string v){var x=Get<TextBlock>(n);if(x.Text!=v)x.Text=v;}
     void ShowElement(string n,bool vis){Get<FrameworkElement>(n).Visibility=vis?Visibility.Visible:Visibility.Collapsed;}
     void Rate(){
-        if(still||closed||(!Has(Pages.Network)||StudioNetwork)&&!mini||!IsVisible||WindowState==WindowState.Minimized||!SystemParameters.ClientAreaAnimation){animation.Stop();return;}
+        if(pondOpen||still||closed||(!Has(Pages.Network)||StudioNetwork)&&!mini||!IsVisible||WindowState==WindowState.Minimized||!SystemParameters.ClientAreaAnimation){animation.Stop();return;}
         animation.Interval=TimeSpan.FromMilliseconds(!IsActive?320:mini?130:76);animation.Start();
     }
     public void Reveal(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();Refresh();}
@@ -627,7 +629,7 @@ public partial class PanelWindow:Window {
         wave.Moving=small.Moving=view.State==1||busy;
         string trayText="网络 "+grade.Label+" · 稳定性 "+grade.Stability+" · "+view.Title;
         if(tray!=null&&tray.Text!=trayText)tray.Text=trayText;
-        if(!IsVisible)return;
+        if(!IsVisible||pondOpen)return;
         Txt("Clock",DateTime.Now.ToString("HH:mm:ss"));
         if(deck!=null&&!mini&&!Multiple&&!StudioNetwork)deck.Update();
         if(mini){

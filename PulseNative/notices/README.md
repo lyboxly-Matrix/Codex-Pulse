@@ -25,6 +25,10 @@ Rust 1.101.0 标准库的[版权说明](rust-1.101.0/COPYRIGHT)、[标准库组�
 - Taihu.jpg、Bridge.jpg、Canal.jpg、Buns.jpg、Theatre.jpg 为原版无锡主题的 AI 艺术效果图。Skyline.jpg 沿用原版城市背景。所有图像均沿用项目资源，未使用桌面截图作为程序界面。
 - CalendarData.txt 沿用原版离线历法表，由原项目通过 [sxtwl 2.0.7](https://pypi.org/project/sxtwl/2.0.7/) 预生成。运行时不需要 Python 或 sxtwl。
 
+## 清溪锦鲤
+
+鱼缸中的卵石、水面和锦鲤纹理为项目生成的图像素材。交互与动画在本地绘制。可选视图使用 Microsoft.Web.WebView2 1.0.2903.40 的 x64 加载器。对应的 WebView2-LICENSE.txt 和 WebView2-NOTICE.txt 随组件提供。
+
 ## 在线数据来源
 
 - [Open-Meteo](https://open-meteo.com/) 提供 ECMWF IFS、NOAA GFS 和 DWD ICON 天气模式数据。原版地名数据来自 [GeoNames](https://www.geonames.org/)。数据署名见 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。应用对数据进行中文转换、单位换算和踢球时段评估。

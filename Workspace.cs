@@ -41,7 +41,7 @@ public partial class PanelWindow {
         if(args.Contains("--calendar"))visible=Pages.Calendar;
         if(Multiple)Width=Math.Max(Width,Math.Min(1440,SystemParameters.WorkArea.Width-12));
         PreviewKeyDown+=(s,e)=>{
-            if(e.IsRepeat)return;
+            if(e.IsRepeat||e.Handled||pondOpen)return;
             if(e.Key==Key.F7)FocusPage(Pages.Calendar);
             else if(e.Key==Key.F8)FocusPage(Pages.Stocks);
             else if(e.Key==Key.F9)FocusPage(Pages.Markets);
@@ -54,6 +54,7 @@ public partial class PanelWindow {
         ShowPages(visible==page?(saved!=page?saved:Pages.Network):page);
     }
     void ShowPages(Pages pages){
+        if(pondOpen)ClosePond();
         if(mini)ToggleMini();
         visible=pages;
         if(Multiple&&WindowState==WindowState.Normal&&ActualWidth<1120&&IsLoaded){
