@@ -20,7 +20,7 @@ using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("Codex Pulse")]
 [assembly:AssemblyDescription("Codex 网络监视器、天气、万年历、持仓与市场行情")]
-[assembly:AssemblyVersion("1.19.0.0")]
+[assembly:AssemblyVersion("1.19.1.0")]
 namespace Pulse {
 internal static class Program {
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -119,15 +119,20 @@ public partial class PanelWindow:Window {
             string saved=File.Exists(themeFile)?File.ReadAllText(themeFile).Trim():"matrix";
             skin=Themes.Read(saved);
         }catch{skin=Skin.Matrix;}
+        bool savedKoi=skin==Skin.Koi;
+        if(savedKoi)skin=PreviousTheme();
         bool startGold=Environment.GetCommandLineArgs().Contains("--gold");
         if(startGold)skin=Skin.Gold;
         var flags=Environment.GetCommandLineArgs();
         if(flags.Contains("--prism"))skin=Skin.Prism;
         if(flags.Contains("--abyss"))skin=Skin.Abyss;
-        InitGlass();InitPond();InitWorkspace();
+        // Glass setup may dispatch Loaded while SourceInitialized is still
+        // running. Install the window hook before making any calls into DWM.
+        InitPond();InitGlass();InitWorkspace();
         if(StudioSkin.Is(skin))FitStudio(true);
         LoadSkin();
-        if(startGold||flags.Contains("--prism")||flags.Contains("--abyss"))SaveTheme();
+        bool forceSkin=startGold||flags.Contains("--prism")||flags.Contains("--abyss");
+        if(forceSkin)SaveTheme();
         animation.Tick+=(s,e)=>{SignalVisual tr=mini?small:wave;tr.Phase+=animation.Interval.TotalSeconds*1.18;tr.Paint();};
         Loaded+=(s,e)=>{
             Corners();UpdateIcon();
@@ -139,12 +144,13 @@ public partial class PanelWindow:Window {
             cm.MenuItems.Add("万年历",(a,b)=>{Reveal();ShowPages(Pages.Calendar);});
             cm.MenuItems.Add("我的持仓",(a,b)=>{Reveal();ShowPages(Pages.Stocks);});
             cm.MenuItems.Add("市场行情",(a,b)=>{Reveal();ShowPages(Pages.Markets);});
-            cm.MenuItems.Add("清溪锦鲤",(a,b)=>{Reveal();OpenPond();});
+            pondMenu=cm.MenuItems.Add("清溪锦鲤主题",(a,b)=>{Reveal();TogglePond();});
             cm.MenuItems.Add("深度检测",(a,b)=>{Reveal();ShowPages(Pages.Network);Start(1);});
             cm.MenuItems.Add("退出",(a,b)=>Close());tray.ContextMenu=cm;
             try{System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged+=AddressChanged;}catch{}
             ShowTab(tab);Rate();Loop();
-            if(flags.Contains("--koi"))OpenPond();
+            if(flags.Contains("--koi")||(!forceSkin&&savedKoi))
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>OpenPond()));
         };
         SizeChanged+=(s,e)=>ShowClock();
         StateChanged+=(s,e)=>{
@@ -184,6 +190,11 @@ public partial class PanelWindow:Window {
         if(deck!=null)deck.SyncFrame();
     }
     void SwitchTheme(Skin next){
+        if(next==Skin.Koi){OpenPond(true);return;}
+        if(pondOpen)ClosePond();
+        SetSkin(next);SaveTheme();
+    }
+    void SetSkin(Skin next){
         if(skin==next)return;
         animation.Stop();
         double phase=wave.Phase,tinyPhase=small.Phase;
@@ -194,7 +205,6 @@ public partial class PanelWindow:Window {
         wave.Phase=phase;small.Phase=tinyPhase;
         Corners();ApplyGlass();grade=null;
         Apply();ShowTab(tab,true);UpdateIcon();Rate();
-        SaveTheme();
     }
     void SaveTheme(){
         try{Directory.CreateDirectory(System.IO.Path.GetDirectoryName(themeFile));File.WriteAllText(themeFile,skin.ToString().ToLowerInvariant());}
@@ -293,7 +303,7 @@ public partial class PanelWindow:Window {
         Click("CalendarSwitch",()=>FocusPage(Pages.Calendar));
         Click("LayoutSwitch",()=>OpenOptions(true));
         Click("GlassSwitch",()=>OpenOptions(false));
-        Click("Motion",()=>{still=!still;SyncCaption();Rate();});
+        Click("Motion",()=>{still=!still;SyncCaption();Rate();PausePond();});
         Click("Pin",()=>{Topmost=!Topmost;SyncCaption();});
         Click("Shrink",ToggleMini);Click("Follow",()=>{selected=-1;Refresh();});
         Click("Scope",Pick);Click("Copy",Copy);
@@ -327,7 +337,7 @@ public partial class PanelWindow:Window {
     void Txt(string n,string v){var x=Get<TextBlock>(n);if(x.Text!=v)x.Text=v;}
     void ShowElement(string n,bool vis){Get<FrameworkElement>(n).Visibility=vis?Visibility.Visible:Visibility.Collapsed;}
     void Rate(){
-        if(pondOpen||still||closed||(!Has(Pages.Network)||StudioNetwork)&&!mini||!IsVisible||WindowState==WindowState.Minimized||!SystemParameters.ClientAreaAnimation){animation.Stop();return;}
+        if(still||closed||(!Has(Pages.Network)||StudioNetwork)&&!mini||!IsVisible||WindowState==WindowState.Minimized||!SystemParameters.ClientAreaAnimation){animation.Stop();return;}
         animation.Interval=TimeSpan.FromMilliseconds(!IsActive?320:mini?130:76);animation.Start();
     }
     public void Reveal(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();Refresh();}
@@ -629,7 +639,7 @@ public partial class PanelWindow:Window {
         wave.Moving=small.Moving=view.State==1||busy;
         string trayText="网络 "+grade.Label+" · 稳定性 "+grade.Stability+" · "+view.Title;
         if(tray!=null&&tray.Text!=trayText)tray.Text=trayText;
-        if(!IsVisible||pondOpen)return;
+        if(!IsVisible)return;
         Txt("Clock",DateTime.Now.ToString("HH:mm:ss"));
         if(deck!=null&&!mini&&!Multiple&&!StudioNetwork)deck.Update();
         if(mini){

@@ -83,6 +83,8 @@ public partial class PanelWindow {
             b.Background=dark?Shimmer(highlight?"F5314C91 EF253977 E71D305F":"E220346E EF182956 F2162656",84):
                 Shimmer("46E8DEFF 243A3375 1F424987 33CCE4FF",62);
             b.BorderBrush=dark?(highlight?(Brush)Neon():Shimmer("32D9DBFF 066D77BF 131C2768",72)):Edge();
+            // This border paints only the surface. Keep controls and chart labels opaque.
+            if(StudioSkin.Koi)b.Opacity=.38;
             Shadow(b,dark);
             if(dark&&highlight){
                 Add(grid,new Border{BorderThickness=new Thickness(4),CornerRadius=new CornerRadius(radius+3),
@@ -230,7 +232,7 @@ public partial class PanelWindow {
             var header=Add(right,new Grid{Margin=new Thickness(0,0,0,dark?0:11)});
             Header(header);
             stage=Add(right,new Grid(),1);
-            content=new Border{Background=Ink(dark?"C6122052":"61232859"),CornerRadius=new CornerRadius(18),BorderThickness=new Thickness(1),
+            content=new Border{Background=Ink(StudioSkin.Koi?"45102338":dark?"C6122052":"61232859"),CornerRadius=new CornerRadius(18),BorderThickness=new Thickness(1),
                 BorderBrush=Ink(dark?"54556FAE":"64FFFFFF"),Padding=new Thickness(2)};
             stage.SizeChanged+=(s,e)=>FitContent();
             content.SizeChanged+=(s,e)=>content.Clip=new RectangleGeometry(new Rect(e.NewSize),17,17);
@@ -291,7 +293,7 @@ public partial class PanelWindow {
         }
         public void SyncFrame(){
             controls["Pin"].Background=Ink(w.Topmost?"5CAAABFF":dark?"197C9CFF":"1FFFFFFF");
-            controls["Theme"].ToolTip="切换主题 · "+Themes.Title(w.skin);
+            controls["Theme"].ToolTip="切换主题 · "+Themes.Title(w.skin)+"  /  清溪锦鲤 (Ctrl+K)";
             controls["Zoom"].Content=Icon(w.WindowState==WindowState.Maximized?"copy":"square",16);
             SetNavigation();
         }

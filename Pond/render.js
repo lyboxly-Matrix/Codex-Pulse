@@ -1,11 +1,11 @@
 // The pond floor, projected shadows and articulated koi share one underwater
 // pass. Surface normals then refract that image, including click waves.
 function gpu(gl,bed,atlas,silk,trees){
- const vert=`#version 300 es
+ const vertex=screen=>`#version 300 es
  out vec2 uv;
  void main(){
   uv=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
-  gl_Position=vec4(uv*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
+  gl_Position=vec4(uv*vec2(2.,${screen?"2.":"-2."})+vec2(-1.,${screen?"-1.":"1."}),0.,1.);
  }`;
  const frag=`#version 300 es
  precision highp float;
@@ -116,7 +116,8 @@ function gpu(gl,bed,atlas,silk,trees){
  }`;
  const surface=frag+`
  uniform vec4 ripple[8];
- uniform sampler2D wake,canopy;
+ uniform sampler2D wake,canopy,effects;
+ uniform bool showEffects;
  uniform float flow,unit,nature;
  vec3 waterLight(vec3 c,vec2 v,vec2 n){
    vec3 tint=sky.x*vec3(.87,.968,1.025)+sky.y*vec3(1.)+sky.z*vec3(1.12,.876,.74)+sky.w*vec3(.59,.757,.92);
@@ -179,7 +180,12 @@ function gpu(gl,bed,atlas,silk,trees){
      float shade=mix(.35,.15,sky.w)*reflection;
      c=mix(c,foliage*1.18,shade)+glimmer*reflection*vec3(.51,.42,.29)*(1.-sky.w);
    }
-   col=vec4(waterLight(c,v,n),1.);
+   c=waterLight(c,v,n);
+   if(showEffects){
+     vec4 detail=texture(effects,uv);
+     c=mix(c,detail.rgb,detail.a);
+   }
+   col=vec4(c.bgr,1.);
  }`;
  function program(vs,fs){
    const prog=gl.createProgram();
@@ -190,10 +196,12 @@ function gpu(gl,bed,atlas,silk,trees){
    }
    gl.linkProgram(prog);
    if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
-   const u={};for(const key of ['size','t','shadow','unit','ripple[0]','flow','sky','wake','silk','canopy','nature'])u[key]=gl.getUniformLocation(prog,key);
+   const u={};for(const key of ['size','t','shadow','unit','ripple[0]','flow','sky','wake','silk','canopy','nature','effects','showEffects'])u[key]=gl.getUniformLocation(prog,key);
    return {prog,u}
  }
- const bottom=program(vert,stones),koi=program(skin,scales),top=program(vert,surface);
+ // Render the last pass upside down with red and blue swapped. readPixels
+ // then returns top-down BGRA for both Windows hosts with no CPU conversion.
+ const bottom=program(vertex(false),stones),koi=program(skin,scales),top=program(vertex(true),surface);
  const T=gl.TEXTURE_2D;
  function texture(pic){
    let tex=gl.createTexture();gl.bindTexture(T,tex);
@@ -212,6 +220,9 @@ function gpu(gl,bed,atlas,silk,trees){
  const currentMap=texture();
  gl.activeTexture(gl.TEXTURE3);
  texture(trees);
+ gl.activeTexture(gl.TEXTURE4);
+ texture();
+ gl.texImage2D(T,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
  gl.activeTexture(gl.TEXTURE0);
  const fb=gl.createFramebuffer(),grid=gl.createVertexArray();
  gl.bindVertexArray(grid);
@@ -236,13 +247,12 @@ function gpu(gl,bed,atlas,silk,trees){
   gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
   gl.texImage2D(T,0,gl.RG8,waves.width,waves.height,0,gl.RG,gl.UNSIGNED_BYTE,waves.rg);
   gl.activeTexture(gl.TEXTURE0);
-  let scale=min(devicePixelRatio||1,2,Math.sqrt((wallpaper?1850000:2950000)/(W*H)));
-  pool.width=Math.round(W*scale);pool.height=Math.round(H*scale);
+  pool.width=W;pool.height=H;
   gl.viewport(0,0,pool.width,pool.height);gl.bindTexture(T,scene);
   gl.texImage2D(T,0,gl.RGBA,pool.width,pool.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,T,scene,0)
  }
- function render(){
+ function render(target){
   if(waves.update()){
     gl.activeTexture(gl.TEXTURE2);gl.bindTexture(T,currentMap);
     gl.texSubImage2D(T,0,0,0,waves.width,waves.height,gl.RG,gl.UNSIGNED_BYTE,waves.rg);
@@ -272,30 +282,51 @@ function gpu(gl,bed,atlas,silk,trees){
    gl.uniform1f(u.shadow,mode);gl.drawElements(gl.TRIANGLES,fish.length*M*sections*6,gl.UNSIGNED_SHORT,0)
   }
   gl.bindVertexArray(null);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.BLEND);
+  if(wasActive){
+   gl.activeTexture(gl.TEXTURE4);
+   gl.texImage2D(T,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,fx);
+   gl.activeTexture(gl.TEXTURE0)
+  }
   u=use(top,scene);gl.uniform1i(u.wake,2);gl.uniform1f(u.flow,cfg.flow);gl.uniform1f(u.unit,S);
+  gl.uniform1i(u.effects,4);gl.uniform1i(u.showEffects,wasActive?1:0);
   gl.uniform1i(u.canopy,3);gl.uniform1f(u.nature,cfg.nature?1:0);
   waveInfo.fill(0);drops.forEach((v,i)=>waveInfo.set([v.x,v.y,clock-v.t,v.amp],4*i));
   gl.uniform4fv(u['ripple[0]'],waveInfo);
-  gl.drawArrays(gl.TRIANGLES,0,3)
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,target)
  }
  return {resize,render,stir(x,y,force){waves.impulse(x,y,force)}}
 }
 // Fallback for environments where the browser has disabled hardware graphics.
 function software(bed,atlas,silk){
- let g=pool.getContext('2d');
+ let g=pool.getContext('2d',{alpha:false,willReadFrequently:true});
+ // Tint each shadow atlas once. A canvas filter on every articulated slice
+ // would process the high-resolution image hundreds of times per frame.
+ function shadowMap(pic){
+   const pane=document.createElement('canvas');
+   pane.width=pic.width;pane.height=pic.height;
+   const p=pane.getContext('2d',{willReadFrequently:true});
+   p.drawImage(pic,0,0);
+   p.globalCompositeOperation='source-atop';
+   p.fillStyle='rgba(0,0,0,.9)';
+   p.fillRect(0,0,pane.width,pane.height);
+   return pane
+ }
+ const maps=[[atlas,shadowMap(atlas)],[silk,shadowMap(silk)]];
  function resize(){pool.width=W;pool.height=H}
- function render(){
+ function render(target){
    const f=max(W/bed.width,H/bed.height),w=bed.width*f,h=bed.height*f;
    g.drawImage(bed,(W-w)*.5,(H-h)*.5,w,h);
    for(let fishy of fish.slice().sort((a,b)=>b.depth-a.depth)){
     let [center,lo,hi]=skins[fishy.skin];
     let L=fishy.bones[0].L,scale=L/1244;
     for(let shadow=1;shadow>=0;shadow--){
-     g.globalAlpha=shadow?.23:.95-fishy.depth*.11;g.filter=shadow?'brightness(0.1)':'none';
+     const map=maps[fishy.skin>=4?1:0][shadow];
+     g.globalAlpha=shadow?.23:.95-fishy.depth*.11;
      for(let i=sections-1;i>=0;i--){
       let b=fishy.bones[i],a=fishy.bones[i+1];
       g.setTransform(cos(b.a),sin(b.a),-sin(b.a),cos(b.a),b.x-shadow*.079*L*(1.24-fishy.depth),b.y+shadow*.142*L*(1.24-fishy.depth));
-      g.drawImage(fishy.skin>=4?silk:atlas,1248-1244*a.s,lo,1244/sections,hi-lo,-L/sections-.75,(lo-center)*scale,L/sections+1.25,(hi-lo)*scale)
+      g.drawImage(map,1248-1244*a.s,lo,1244/sections,hi-lo,-L/sections-.75,(lo-center)*scale,L/sections+1.25,(hi-lo)*scale)
      }
     }
    }
@@ -310,6 +341,13 @@ function software(bed,atlas,silk){
      g.beginPath();g.arc(d.x,d.y,max(0,S*(.015+.21*t-j*.021)),0,tau);
      g.strokeStyle='rgba(233,255,255,'+.44*d.amp*(1-t/2.65)+')';g.stroke()
     }
+   }
+   if(wasActive)g.drawImage(fx,0,0);
+   const rgba=new Uint32Array(g.getImageData(0,0,W,H).data.buffer);
+   const bgra=new Uint32Array(target.buffer,target.byteOffset,rgba.length);
+   for(let i=0;i<rgba.length;i++){
+     const c=rgba[i];
+     bgra[i]=(c&0xff00ff00)|((c&255)<<16)|((c>>>16)&255)
    }
  }
  return {resize,render}

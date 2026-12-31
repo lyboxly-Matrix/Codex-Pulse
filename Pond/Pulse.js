@@ -1,95 +1,75 @@
-// Installed just before start(). Keep the browser and wallpaper controls intact.
-;(() => {
-  const host = window.chrome?.webview;
-  if (!host || wallpaper) return;
-
-  Object.assign(icons, {
-    back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
-    min: '<path d="M4 13h16"/>',
-    maximize: '<rect x="5" y="5" width="14" height="14" rx="1"/>',
-    restore: '<path d="M8 8V4h12v12h-4"/><rect x="4" y="8" width="12" height="12" rx="1"/>',
-    close: '<path d="M5 5l14 14M19 5 5 19"/>'
-  });
-
-  function button(id, action) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.id = id;
-    b.onclick = action;
-    return b;
-  }
-  function back() {
-    cancelGesture();
-    host.postMessage('back');
-  }
-  nav.classList.add('pulse');
-  nav.prepend(button('back', back));
-  const caption = document.createElement('div');
-  caption.className = 'window-buttons';
-  caption.append(button('min', () => host.postMessage('min')), $('full'),
-                 button('close', () => host.postMessage('close')));
-  nav.append(caption);
-  icon('back', 'back', '返回 Codex Pulse (Esc / Ctrl+K)');
-  icon('min', 'min', '最小化');
-  icon('close', 'close', '关闭窗口');
-  $('back').setAttribute('aria-keyshortcuts', 'Escape Control+K');
-  $('full').setAttribute('aria-keyshortcuts', 'F');
-  pool.setAttribute('aria-label', pool.getAttribute('aria-label')
-    .replace('F 全屏', 'Esc 返回，F 最大化或还原窗口'));
-
-  // Only the host knows the actual state, including changes made via Win+Up.
-  let maximized = false;
-  function zoomIcon() {
-    $('full').hidden = false;
-    icon('full', maximized ? 'restore' : 'maximize', maximized ? '还原窗口 (F)' : '最大化 (F)');
-  }
-  host.addEventListener('message', e => {
-    if (e.data !== 'maximized' && e.data !== 'normal') return;
-    maximized = e.data === 'maximized';
-    zoomIcon();
-  });
-  fullscreen = () => host.postMessage('zoom');
-  const pondToolbar = toolbar;
-  toolbar = () => { pondToolbar(); zoomIcon(); };
-
-  let revealing = false;
-  nav.addEventListener('pointerdown', e => {
-    cancelGesture();
-    revealing = document.body.classList.contains('idle');
-    if (e.target !== nav || !e.isPrimary || e.button !== 0) return;
-    e.preventDefault();
-    if (!revealing) host.postMessage('drag');
-  });
-  // Touch can retarget its compatibility click to a button revealed by wake().
-  nav.addEventListener('click', e => {
-    if (revealing && e.detail > 0) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }
-  }, true);
-  document.addEventListener('keydown', e => {
-    if (e.isComposing || e.altKey || e.metaKey || e.shiftKey) return;
-    const escape = !e.ctrlKey && e.key === 'Escape';
-    if (!escape && !(e.ctrlKey && e.code === 'KeyK')) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (e.repeat) return;
-    if (escape && !panel.hidden) {
-      menu(false);
-      $('prefs').focus();
-    } else back();
-  }, true);
-
-  // start() loads all images and draws the first frame synchronously in setPanel.
-  // A hidden WebView may suspend animation frames until the host receives ready.
-  const startPond = start;
-  start = async () => {
-    try {
-      await startPond();
-    } catch (error) {
-      host.postMessage('failed');
-      throw error;
-    }
-    host.postMessage('ready');
-  };
-})();
+const host=window.chrome.webview;
+let device,buffers,slot=0,busy=false,paused=false,visible=false,dirty=false;
+let timer,lastInput=0,lastFrame=0;
+function failed(){
+ clearTimeout(timer);
+ host.postMessage('failed')
+}
+function schedule(){
+ clearTimeout(timer);
+ if(!visible||!buffers||busy||paused&&!dirty)return;
+ const t=performance.now();
+ const fps=t-lastInput<7600?24:15;
+ timer=setTimeout(frame,dirty?0:max(0,1000/fps-(t-lastFrame)))
+}
+function frame(){
+ try{
+   const t=performance.now();
+   let delta=dirty?0:min(.09,max(0,(t-lastFrame)*.001));lastFrame=t;
+   while(delta>.000001){let h=min(.015,delta);advance(h);delta-=h}
+   fish.forEach(pose);
+   details();
+   device.render(buffers[slot]);
+   // Wait for the UI thread to accept this frame before drawing into the
+   // alternate slot. This also limits work while the dashboard is busy.
+   busy=true;dirty=false;slot^=1;
+   host.postMessage('frame '+W+' '+H)
+ }catch(e){failed()}
+}
+host.addEventListener('sharedbufferreceived',e=>{
+ const memory=e.getBuffer(),size=memory.byteLength/2;
+ buffers=[new Uint8Array(memory,0,size),new Uint8Array(memory,size,size)];
+ schedule()
+});
+host.addEventListener('message',e=>{
+ try{
+   const [action,a,b,...rest]=e.data;
+   if(action==='pointer'){pointer(a,b,...rest);return}
+   if(action==='next')busy=false;
+   if(action==='pause'){
+     paused=a;cancelGesture();lastFrame=performance.now()
+   }
+   if(action==='resize'){
+     cancelGesture();
+     visible=a>0&&b>0;
+     if(visible){
+       fit(a,b);resizeFX();populate();device.resize();dirty=true
+     }
+   }
+   schedule()
+ }catch(e){failed()}
+});
+function preferences(){
+ // Reuse the user's saved fish and water preferences from the earlier view.
+ try{
+   const p=JSON.parse(localStorage.getItem('spring-koi-controls-2'));
+   if(!p)return;
+   if(Number.isInteger(p.count))cfg.count=clamp(p.count,1,12);
+   for(const [key,low,high] of [['scale',.30,1.05],['rate',.35,1.65],['flow',0,1]]){
+     if(Number.isFinite(p[key]))cfg[key]=clamp(p[key],low,high)
+   }
+   if(['auto','dawn','day','dusk','night'].includes(p.mode))cfg.mode=p.mode;
+   cfg.nature=p.nature!==false
+ }catch{}
+}
+async function start(){
+ const images=await Promise.all(assets.map(src=>new Promise((yes,no)=>{
+   let img=new Image();img.onload=()=>yes(img);img.onerror=no;img.src=src
+ })));
+ preferences();updateLight();
+ const gl=pool.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'low-power',depth:false});
+ if(gl)pool.addEventListener('webglcontextlost',failed);
+ device=gl?gpu(gl,...images):software(...images);
+ host.postMessage('ready')
+}
+start().catch(failed);

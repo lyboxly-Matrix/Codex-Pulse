@@ -380,7 +380,7 @@ impl Page {
             h / 2.
         };
         match c.theme {
-            Theme::Abyss => {
+            Theme::Abyss | Theme::Koi => {
                 c.hgrad(
                     x - 4.,
                     y - 4.,
@@ -646,7 +646,7 @@ impl Page {
                     width,
                     72.,
                     16.,
-                    0xff25396d,
+                    if c.theme == Theme::Koi { 0xa625396d } else { 0xff25396d },
                     if hot { p.accent } else { 0x30494e78 },
                 );
                 c.rect(x + 14., 31., 38., 38., 10., 0xff192b5f, 0);
@@ -1482,7 +1482,7 @@ impl Page {
         let a = 23.;
         let right = w - 272.;
         let x = right + 28.;
-        let line = if c.theme.studio() { 0x754e71ab } else { p.line };
+        let line = if matches!(c.theme, Theme::Abyss | Theme::Prism) { 0x754e71ab } else { p.line };
         let label = if t.cmp.kind >= 2 {
             format!("{} 轮/小时", num(t.cmp.frequency))
         } else {

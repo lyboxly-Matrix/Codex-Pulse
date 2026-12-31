@@ -12,9 +12,10 @@ using Forms=System.Windows.Forms;
 
 namespace Pulse {
 internal static class StudioSkin {
-    public static bool Is(Skin s){return s==Skin.Prism||s==Skin.Abyss;}
+    public static bool Is(Skin s){return s==Skin.Prism||s==Skin.Abyss||s==Skin.Koi;}
     public static bool Active{get{return Is(MaterialSkin.Current);}}
-    public static bool Dark{get{return MaterialSkin.Current==Skin.Abyss;}}
+    public static bool Koi{get{return MaterialSkin.Current==Skin.Koi;}}
+    public static bool Dark{get{return MaterialSkin.Current==Skin.Abyss||Koi;}}
     // Preserve semantic colours for faults, trading gains and losses across pages.
     public static string Map(string original,string group){
         switch(group??original){

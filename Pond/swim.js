@@ -39,8 +39,8 @@ const layout=[
  [.122,.82,-2.87,.24,0,.14],[.64,.18,-.93,.23,1,.37],[.69,.67,-.74,.215,3,.54]
 ];
 const portrait=[[.36,.53,2.23],[.5,.231,.63],[.68,.288,2.76],[.49,.764,-.52],[.614,.622,2.45],[.70,.834,2.25]];
-function fit(){
- let ow=W,oh=H; W=innerWidth;H=innerHeight; S=min(W,H,sqrt(W*H)*.75);
+function fit(width,height){
+ let ow=W,oh=H; W=width;H=height; S=min(W,H,sqrt(W*H)*.75);
  if(ow){
    for(const f of fish){f.x*=W/ow;f.y*=H/oh;f.morsel=null}
    bait=null;trail=null;drops.length=0;pellets.length=0
@@ -67,7 +67,7 @@ function wave(x,y,power=1){
  drops.unshift({x,y,t:clock,amp:power});drops.length=min(8,drops.length)
 }
 function feed(x,y,scatter=false){
- wave(x,y); splash();
+ wave(x,y);
  pellets.length=0;trail=null;pair=null;nextPair=time+random(10,18);
  const order=fish.slice().sort((f,g)=>hypot(f.x-x,f.y-y)-hypot(g.x-x,g.y-y));
  const n=min(order.length,scatter?4:Math.random()<.54?2:3),sectors=[];
@@ -223,7 +223,7 @@ function swim(f,dt){
        f.eaten=true;f.until=time+random(.32,.85);
        f.depart=f.until+random(.95,1.82);
        f.escape=(f.turn<0?-1:1)*random(.63,1.23);
-       wave(f.x,f.y,.35);sip()
+       wave(f.x,f.y,.35)
      }
      if(f.eaten){turn=.16;v=.009;targetEffort=.1}
    }

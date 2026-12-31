@@ -41,6 +41,7 @@ extern "system" {
     ) -> i32;
     fn GdipDrawImageRectI(g: H, image: H, x: i32, y: i32, w: i32, h: i32) -> i32;
     fn GdipCreateFromHDC(dc: H, g: &mut H) -> i32;
+    fn GdipGetImageGraphicsContext(image: H, g: &mut H) -> i32;
     fn GdipDeleteGraphics(g: H) -> i32;
     fn GdipSetSmoothingMode(g: H, m: i32) -> i32;
     fn GdipSetTextRenderingHint(g: H, m: i32) -> i32;
@@ -124,6 +125,7 @@ extern "system" {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
+    Koi,
     Abyss,
     Prism,
     Matrix,
@@ -131,6 +133,8 @@ pub enum Theme {
     Jade,
     Classic,
 }
+// The six static themes keep their existing IDs and saved theme.txt values.
+// The live Koi theme is listed last and remembers the previous static choice.
 pub const THEMES: [Theme; 6] = [
     Theme::Matrix,
     Theme::Gold,
@@ -148,6 +152,7 @@ impl Theme {
     }
     pub fn name(self) -> &'static str {
         match self {
+            Self::Koi => "清溪锦鲤",
             Self::Abyss => "深海霓光",
             Self::Prism => "极光琉璃",
             Self::Gold => "黑金",
@@ -157,7 +162,7 @@ impl Theme {
         }
     }
     pub fn studio(self) -> bool {
-        matches!(self, Self::Abyss | Self::Prism)
+        matches!(self, Self::Koi | Self::Abyss | Self::Prism)
     }
 }
 #[derive(Clone, Copy)]
@@ -178,7 +183,7 @@ pub struct Palette {
 impl Palette {
     fn get(theme: Theme) -> Self {
         let [fg, muted, accent, good, warn, bad, panel, line, wash, bg] = match theme {
-            Theme::Abyss => [
+            Theme::Abyss | Theme::Koi => [
                 0xfff9faff, 0xffc7d5fa, 0xffa4d9ff, 0xff76efd8, 0xffffd379, 0xffffa5b0, 0xff1b2b5e,
                 0x654f6daa, 0x19bbd6ff, 0xff182550,
             ],
@@ -593,6 +598,11 @@ impl<'a> Raster<'a> {
             if GdipCreateFromHDC(dc, &mut g) != 0 {
                 return None;
             }
+        }
+        Self::configure(g, r, dpi, clip)
+    }
+    fn configure(g: H, r: &'a mut Renderer, dpi: f32, clip: &[crate::Rect]) -> Option<Self> {
+        unsafe {
             for (i, a) in clip.iter().enumerate() {
                 if GdipSetClipRect(
                     g,

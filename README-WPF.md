@@ -2,11 +2,15 @@
 
 Windows 上的轻量级 Codex 网络监视器。查看连接卡在哪一层，追踪重连次数，并按相同请求量比较前后两个时段的稳定性。
 
-**[下载 WPF 1.19.0 兼容包](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/download/v2.0.0-native.8/Codex-Pulse-WPF-windows-x64.zip)** · [版本与校验文件](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/tag/v2.0.0-native.8) · [使用与构建说明](使用与构建.md)
+**[下载 WPF 1.19.1 兼容包](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/download/v2.0.0-native.9/Codex-Pulse-WPF-windows-x64.zip)** · [版本与校验文件](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/tag/v2.0.0-native.9) · [使用与构建说明](使用与构建.md)
 
-## 1.19.0 清溪锦鲤
+## 1.19.1 清溪锦鲤主题
 
-使用带 [Pond 组件](Pond/README.md) 的构建，点调色板或托盘菜单中的「清溪锦鲤」，也可以按 **Ctrl+K**。点返回箭头即可回到原页面。
+使用带 [Pond 组件](Pond/README.md) 的构建，点调色板或托盘中的「清溪锦鲤」，也可以按 **Ctrl+K**。动态水景仅在这个主题下出现，原来的面板、同屏布局和按钮仍可操作。切换到其他主题会恢复各自的背景。
+
+加 `--koi --calendar` 启动可直接预览万年历，原先保存的布局保持不变。
+
+![WPF 清溪锦鲤主题万年历](docs/koi-wpf.png)
 
 ## 1.18.0 七天天气
 

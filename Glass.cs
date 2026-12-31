@@ -48,13 +48,20 @@ internal static class Glass {
 }
 
 public partial class PanelWindow {
-    int opacityPercent=80;
+    int themeOpacity=80,koiOpacity=80;
+    int opacityPercent {
+        get{return skin==Skin.Koi?koiOpacity:themeOpacity;}
+        set{if(skin==Skin.Koi)koiOpacity=value;else themeOpacity=value;}
+    }
     bool glassActive,legacy;
-    string opacityFile;
-    void InitGlass(){
-        opacityFile=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(prefs),"opacity.txt");
+    static int ReadOpacity(string file){
         int n;
-        try{if(File.Exists(opacityFile)&&int.TryParse(File.ReadAllText(opacityFile),out n)&&n>=60&&n<=100)opacityPercent=n;}catch{}
+        try{if(File.Exists(file)&&int.TryParse(File.ReadAllText(file),out n)&&n>=60&&n<=100)return n;}catch{}
+        return 80;
+    }
+    void InitGlass(){
+        themeOpacity=ReadOpacity(System.IO.Path.Combine(Paths.Data,"opacity.txt"));
+        koiOpacity=ReadOpacity(System.IO.Path.Combine(Paths.Data,"koi-opacity.txt"));
         Background=Brushes.Transparent;
         SourceInitialized+=(s,e)=>{
             var source=(HwndSource)PresentationSource.FromVisual(this);
@@ -71,7 +78,7 @@ public partial class PanelWindow {
         if(h==IntPtr.Zero)return;
         var source=HwndSource.FromHwnd(h);
         if(source==null||source.CompositionTarget==null)return;
-        bool enable=opacityPercent<100&&Glass.Allowed();
+        bool enable=!pondReady&&opacityPercent<100&&Glass.Allowed();
         glassActive=false;
         try{
             int dark=MaterialSkin.Active?0:1,backdrop=enable?3:1;
@@ -100,6 +107,7 @@ public partial class PanelWindow {
         Tint();
     }
     void Tint(){
+        if(pondReady){TintPond();return;}
         if(StudioSkin.Active){root.Background=StudioSkin.Wall(glassActive?opacityPercent:100);return;}
         var g=new LinearGradientBrush(ColorKit.B("071B1B").Color,Glass.Base.Color,61);
         g.GradientStops.Add(new GradientStop(ColorKit.B("021312").Color,.56));

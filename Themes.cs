@@ -7,11 +7,11 @@ using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Pulse {
-internal enum Skin { Matrix,Gold,Classic,Jade,Prism,Abyss }
+internal enum Skin { Matrix,Gold,Classic,Jade,Prism,Abyss,Koi }
 
 internal static class Themes {
     public static readonly Skin[] All=(Skin[])Enum.GetValues(typeof(Skin));
-    static readonly string[] labels={"矩阵绿","黑金","经典蓝","青白玉镯","极光琉璃","深海霓光"};
+    static readonly string[] labels={"矩阵绿","黑金","经典蓝","青白玉镯","极光琉璃","深海霓光","清溪锦鲤"};
     public static string Title(Skin style){return labels[(int)style];}
     public static Skin Read(string saved){
         foreach(var style in All)
@@ -39,15 +39,15 @@ public partial class PanelWindow {
             CornerRadius=new CornerRadius(10),Padding=new Thickness(7),BorderThickness=new Thickness(1),Child=list};
         var fly=popup=new Popup{PlacementTarget=anchor,Placement=PlacementMode.Bottom,HorizontalOffset=-90,
             Child=panel,AllowsTransparency=true,StaysOpen=false,PopupAnimation=PopupAnimation.Fade};
-        var items=new Button[Themes.All.Length+1];
+        var items=new Button[Themes.All.Length];
         foreach(var item in Themes.All){
             Skin choice=item;
             bool selected=skin==choice;
             string label=Themes.Title(choice);
             var line=new DockPanel{Width=170,LastChildFill=true};
-            var sample=new Border{Width=44,Height=23,CornerRadius=new CornerRadius(5),
-                Background=Themes.Sample(choice),BorderBrush=Glass.Wash(74),BorderThickness=new Thickness(1)};
-            line.Children.Add(sample);
+            if(choice==Skin.Koi)line.Children.Add(PondSample());
+            else line.Children.Add(new Border{Width=44,Height=23,CornerRadius=new CornerRadius(5),
+                Background=Themes.Sample(choice),BorderBrush=Glass.Wash(74),BorderThickness=new Thickness(1)});
             var check=new TextBlock{Text=selected?"\uE73E":"",Foreground=Glass.Accent,
                 FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=14,VerticalAlignment=VerticalAlignment.Center};
             DockPanel.SetDock(check,Dock.Right);line.Children.Add(check);
@@ -61,16 +61,16 @@ public partial class PanelWindow {
             button.LostKeyboardFocus+=(s,e)=>button.BorderBrush=Glass.Wash((byte)(selected?90:0));
             AutomationProperties.SetName(button,label+(selected?"，当前主题":""));
             AutomationProperties.SetAutomationId(button,"Theme"+choice);
+            if(choice==Skin.Koi){
+                button.ToolTip="清溪锦鲤 · Ctrl+K 切换到上一个主题";
+                AutomationProperties.SetAcceleratorKey(button,"Ctrl+K");
+            }
             button.Click+=(s,e)=>{fly.IsOpen=false;SwitchTheme(choice);StudioAnchor("Theme").Focus();};
             list.Children.Add(button);
         }
-        list.Children.Add(new Border{Height=1,Background=Glass.Wash(50),Margin=new Thickness(9,6,9,6)});
-        var pondButton=items[Themes.All.Length]=PondButton();
-        pondButton.Click+=(s,e)=>{fly.IsOpen=false;OpenPond();};
-        list.Children.Add(pondButton);
         panel.PreviewKeyDown+=(s,e)=>{
             if(e.Key==Key.K&&Keyboard.Modifiers==ModifierKeys.Control){
-                if(!e.IsRepeat){fly.IsOpen=false;OpenPond();}
+                if(!e.IsRepeat){fly.IsOpen=false;TogglePond();}
                 e.Handled=true;return;
             }
             if(e.Key==Key.Escape){fly.IsOpen=false;anchor.Focus();}

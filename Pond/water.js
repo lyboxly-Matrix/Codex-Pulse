@@ -1,7 +1,7 @@
 // A damped 2-D wave equation in pond space. Fish disturb actual water cells
 // at the nose and tail, so turning leaves the old wake in place.
 function pondWaves(){
- const density=min(186,285/sqrt(W*H)*S)*(wallpaper?.77:1);
+ const density=min(186,285/sqrt(W*H)*S)*.77;
  const width=max(16,Math.ceil(W/S*density)),height=max(16,Math.ceil(H/S*density));
  const pixels=width*height,rg=new Uint8Array(2*pixels).fill(128);
  let current=new Float32Array(pixels),previous=new Float32Array(pixels),then=clock;
@@ -48,9 +48,8 @@ function pondWaves(){
 const fx=$('surface'),pen=fx.getContext('2d');
 let bubbles=[],leaf=null,leafDue=random(42,72),bubbleDue=random(8,19),wasActive=false;
 function resizeFX(){
- const r=min(1.5,devicePixelRatio||1);
- fx.width=Math.round(W*r);fx.height=Math.round(H*r);
- pen.setTransform(r,0,0,r,0,0);bubbles=[];leaf=null;
+ fx.width=W;fx.height=H;
+ bubbles=[];leaf=null;wasActive=false;
 }
 function drawLeaf(x,y,r,turn){
  const g=pen;

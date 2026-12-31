@@ -159,6 +159,7 @@ pub struct Scene {
     scope: usize,
     base: usize,
     color: u32,
+    pub pond: bool,
     dpi: f32,
 }
 pub struct Canvas {
@@ -197,6 +198,15 @@ impl Canvas {
             },
         }
     }
+    // The existing background-density control also adjusts the pond tint.
+    // Keep all labels, controls, chart lines and menus at their original alpha.
+    pub fn pond(&mut self, opacity: u8) {
+        debug_assert_eq!(self.theme, Theme::Koi);
+        let density = u32::from(opacity.clamp(60, 100) - 60);
+        self.scene.pond = true;
+        self.scene.color = ((36 + density * 5 / 2) << 24) | 0x071327;
+    }
+
     fn state(&mut self, op: Draw) {
         self.scene.scope += 1;
         self.scene.items.push(Item {
@@ -355,6 +365,7 @@ impl Canvas {
     }
     pub fn panel(&mut self, x: f32, y: f32, w: f32, h: f32) {
         let (a, b, edge) = match self.theme {
+            Theme::Koi => (0x52122052, 0x45102338, 0x54556fae),
             Theme::Abyss => (0xf1162653, 0xf1182856, 0x264e6997),
             Theme::Prism if h > 140. => (0x85202a59, 0x680f1e45, 0x99eee1ff),
             Theme::Prism => (0x25e0eaff, 0x37395098, 0x7adce7ff),
@@ -468,6 +479,9 @@ impl Rect {
     }
 }
 impl Scene {
+    pub fn interactive(&self, x: f32, y: f32) -> bool {
+        self.zones.iter().any(|z| z.contains(x, y))
+    }
     pub fn responds(&self, old: (f32, f32), new: (f32, f32)) -> bool {
         self.zones.iter().any(|z| {
             let inside = z.contains(new.0, new.1);
@@ -497,7 +511,8 @@ impl Scene {
         self.base > 0
     }
     pub fn same_base(&self, other: &Self) -> bool {
-        self.color == other.color
+        self.pond == other.pond
+            && self.color == other.color
             && self.dpi == other.dpi
             && self.items[..self.base] == other.items[..other.base]
     }
@@ -617,6 +632,41 @@ impl Scene {
         true
     }
 
+    // An HDC discards alpha. Wrap the foreground DIB as a premultiplied GDI+
+    // bitmap instead, and redraw only the changed widgets over a clean tint.
+    pub unsafe fn paint_foreground(
+        &self, bits: H, full: Rect, r: &mut Renderer, dirty: &[Rect],
+    ) -> bool {
+        let alpha = self.color >> 24;
+        let channel = |shift: u32| (((self.color >> shift) & 255) * alpha + 127) / 255;
+        let tint = (alpha << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0);
+        let pixels = std::slice::from_raw_parts_mut(
+            bits as *mut u32, full.r as usize * full.b as usize,
+        );
+        for area in dirty {
+            for y in area.t..area.b {
+                let offset = y as usize * full.r as usize;
+                pixels[offset + area.l as usize..offset + area.r as usize].fill(tint);
+            }
+        }
+        let mut image = 0;
+        if super::GdipCreateBitmapFromScan0(
+            full.r, full.b, full.r * 4, 0x000e200b, bits as *mut u8, &mut image,
+        ) != 0 {
+            return false;
+        }
+        let mut g = 0;
+        let clip = if dirty == [full] { &[][..] } else { dirty };
+        let ok = super::GdipGetImageGraphicsContext(image, &mut g) == 0
+            && Raster::configure(g, r, self.dpi, clip).is_some_and(|mut raster| {
+                // Skip only the original full-window photo and its tint.
+                self.paint_items(&mut raster, clip, self.base, self.items.len(), false);
+                true
+            });
+        super::GdipDisposeImage(image);
+        ok
+    }
+
     pub fn paint(
         &self,
         dc: H,
@@ -655,6 +705,11 @@ impl Scene {
         } else {
             self.items.len()
         };
+        self.paint_items(&mut raster, clip, start, end, has_panel);
+        true
+    }
+
+    fn paint_items(&self, raster: &mut Raster, clip: &[Rect], start: usize, end: usize, has_panel: bool) {
         for (index, item) in self.items[start..end].iter().enumerate() {
             if has_panel
                 && self
@@ -671,8 +726,7 @@ impl Scene {
             {
                 continue;
             }
-            item.op.paint(&mut raster);
+            item.op.paint(raster);
         }
-        true
     }
 }

@@ -3,6 +3,11 @@ use super::*;
 
 #[link(name = "gdi32")]
 extern "system" {
+    fn GdiFlush() -> i32;
+    fn StretchDIBits(
+        dc: H, x: i32, y: i32, w: i32, h: i32, sx: i32, sy: i32, sw: i32, sh: i32,
+        bits: *const u8, info: *const u32, usage: u32, rop: u32,
+    ) -> i32;
     fn CreateDIBSection(
         dc: H,
         info: *const u32,
@@ -12,6 +17,19 @@ extern "system" {
         offset: u32,
     ) -> H;
 }
+#[link(name = "msimg32")]
+extern "system" {
+    fn AlphaBlend(
+        dc: H, x: i32, y: i32, w: i32, h: i32, src: H, sx: i32, sy: i32, sw: i32, sh: i32,
+        blend: u32,
+    ) -> i32;
+}
+
+// BITMAPINFOHEADER, top-down 32-bit BI_RGB, one plane.
+fn header(w: i32, h: i32) -> [u32; 11] {
+    [40, w as u32, (-h) as u32, (32 << 16) | 1, 0, 0, 0, 0, 0, 0, 0]
+}
+
 struct Bitmap {
     dc: H,
     bmp: H,
@@ -24,20 +42,7 @@ impl Bitmap {
         if mem == 0 {
             return None;
         }
-        // BITMAPINFOHEADER, top-down 32-bit BI_RGB, one plane.
-        let info = [
-            40,
-            w as u32,
-            (-h) as u32,
-            (32 << 16) | 1,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ];
+        let info = header(w, h);
         let mut bits = 0;
         let bmp = CreateDIBSection(dc, info.as_ptr(), 0, &mut bits, 0, 0);
         let old = if bmp != 0 { SelectObject(mem, bmp) } else { 0 };
@@ -129,9 +134,35 @@ pub struct Frame {
     size: Rect,
     front: Option<Bitmap>,
     backdrop: Option<Bitmap>,
+    composite: Option<Bitmap>,
     pub scene: ui::Scene,
 }
 impl Frame {
+    // Animation frames reuse the cached foreground. No model queries, layout,
+    // hit-testing or text rasterization occur at the animation frame rate.
+    pub unsafe fn animate(&self, dc: H, w: i32, h: i32) -> bool {
+        let (Some(front), Some(mixed)) = (&self.front, &self.composite) else {
+            return false;
+        };
+        if self.size.r != w || self.size.b != h {
+            return false;
+        }
+        let Some((bits, sw, sh)) = koi::frame() else {
+            return false;
+        };
+        Self::compose(front, mixed, w, h, bits, sw, sh) && mixed.copy(dc, self.size)
+    }
+
+    unsafe fn compose(
+        front: &Bitmap, mixed: &Bitmap, w: i32, h: i32, bits: *const u8, sw: i32, sh: i32,
+    ) -> bool {
+        let lines = StretchDIBits(
+            mixed.dc, 0, 0, w, h, 0, 0, sw, sh, bits, header(sw, sh).as_ptr(), 0, 0x00cc0020,
+        );
+        // AC_SRC_OVER, constant alpha 255, AC_SRC_ALPHA.
+        lines > 0 && AlphaBlend(mixed.dc, 0, 0, w, h, front.dc, 0, 0, w, h, 0x01ff0000) != 0
+    }
+
     pub fn expire(&mut self) {
         if self
             .panel
@@ -212,13 +243,41 @@ impl Frame {
             b: h,
         };
         next.prepare(full);
-        if self.size != full {
+        if self.size != full || next.pond != self.scene.pond {
             *self = Self::default();
             self.front = Bitmap::new(dc, w, h);
             if self.front.is_none() {
                 return false;
             }
             self.size = full;
+        }
+        if next.pond {
+            if self.composite.is_none() {
+                self.composite = Bitmap::new(dc, w, h);
+            }
+            let Some(mixed) = self.composite.as_ref() else {
+                return false;
+            };
+            let front = self.front.as_ref().unwrap();
+            let dirty = next.damage(&self.scene, full);
+            if !dirty.is_empty() {
+                GdiFlush(); // Prior AlphaBlend can still be reading front.
+                if !next.paint_foreground(front.bits, full, r, &dirty) {
+                    *self = Self::default();
+                    return false;
+                }
+            }
+            self.scene = next;
+            let Some((bits, sw, sh)) = koi::frame() else {
+                return false;
+            };
+            if !Self::compose(front, mixed, w, h, bits, sw, sh) {
+                return false;
+            }
+            return match output {
+                Output::Capture(path) => mixed.save(path),
+                _ => mixed.copy(dc, full),
+            };
         }
         let changed_view = self.scene.tab != next.tab;
         let new_base = !next.same_base(&self.scene);
@@ -274,9 +333,48 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[link(name = "gdi32")]
-    extern "system" {
-        fn GdiFlush() -> i32;
+    #[test]
+    fn pond_moves_under_cached_widgets_and_preserves_opaque_controls() {
+        let mut renderer = Renderer::new();
+        let (w, h) = (320, 160);
+        let full = Rect { l: 0, t: 0, r: w, b: h };
+        let ui = |left: f32| {
+            let mut c = Canvas::new(ui::Theme::Koi, 1., -1., -1.);
+            c.pond(80);
+            c.panel(16., 16., 270., 124.);
+            c.rect(left, 32., 40., 48., 5., 0xff89faee, 0);
+            c.text(85., 26., 115., 32., "网络监控", 16., c.p.fg, true, 0);
+            c.scene.prepare(full);
+            c.scene
+        };
+        unsafe {
+            let front = Bitmap::new(0, w, h).unwrap();
+            let mixed = Bitmap::new(0, w, h).unwrap();
+            let pixel = |x: usize, y: usize| {
+                GdiFlush();
+                *((mixed.bits as *const u32).add(y * w as usize + x)) & 0x00ffffff
+            };
+            let draw = |color: u32| {
+                let pond = [color; 2 * 4];
+                assert!(Frame::compose(&front, &mixed, w, h, pond.as_ptr().cast(), 4, 2));
+            };
+            let before = ui(30.);
+            assert!(before.paint_foreground(front.bits, full, &mut renderer, &[full]));
+            draw(0xff0000ff);
+            let water = pixel(8, 8);
+            let panel = pixel(224, 52);
+            assert_eq!(pixel(42, 48), 0x89faee);
+            draw(0xffff0000);
+            assert_ne!(water, pixel(8, 8));
+            assert_ne!(panel, pixel(224, 52));
+            assert_eq!(pixel(42, 48), 0x89faee);
+            let after = ui(212.);
+            let dirty = after.damage(&before, full);
+            assert!(after.paint_foreground(front.bits, full, &mut renderer, &dirty));
+            draw(0xff0000ff);
+            assert_ne!(pixel(42, 48), 0x89faee);
+            assert_eq!(pixel(224, 52), 0x89faee);
+        }
     }
     fn fixture(dpi: f32, wallpaper: bool, hot: usize) -> ui::Scene {
         let mut c = Canvas::new(ui::Theme::Abyss, dpi, 0., 0.);

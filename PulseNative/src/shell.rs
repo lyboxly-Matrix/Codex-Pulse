@@ -50,6 +50,7 @@ pub struct App {
     pub mini: bool,
     pub pinned: bool,
     pub opacity: u8,
+    pub koi_opacity: u8,
     pub menu: i32,
     mask: u32,
     choice: u32,
@@ -102,6 +103,7 @@ impl App {
             mini: args.contains(&"--mini".into()),
             pinned: false,
             opacity: pref("opacity.txt").parse().unwrap_or(80).clamp(60, 100),
+            koi_opacity: pref("koi-opacity.txt").parse().unwrap_or(80).clamp(60, 100),
             net: netpage::Page::new(),
             weather: weather::Page::new(),
             calendar: month::Page::new(),
@@ -220,8 +222,13 @@ impl App {
             self.choice ^= 1 << i;
             self.menu = 2;
         } else if let Some(v) = id.strip_prefix("alpha:").and_then(|s| s.parse::<u8>().ok()) {
-            self.opacity = v;
-            save("opacity.txt", &v.to_string());
+            if self.theme == Theme::Koi {
+                self.koi_opacity = v;
+                save("koi-opacity.txt", &v.to_string());
+            } else {
+                self.opacity = v;
+                save("opacity.txt", &v.to_string());
+            }
         } else {
             match id {
                 "theme" if prev != 1 => self.menu = 1,
@@ -460,20 +467,13 @@ impl App {
         let t = self.theme;
         let p = c.p;
         if t.studio() {
-            c.image(
-                if t == Theme::Prism {
-                    "prism.jpg"
-                } else {
-                    "abyss.jpg"
-                },
-                0.,
-                0.,
-                w,
-                h,
-            );
-            c.grad(0., 0., w, h, 0., 0x20372e78, 0x28141842);
-            self.shade(c, w, h);
-            if t == Theme::Abyss {
+            if t != Theme::Koi {
+                let photo = if t == Theme::Prism { "prism.jpg" } else { "abyss.jpg" };
+                c.image(photo, 0., 0., w, h);
+                c.grad(0., 0., w, h, 0., 0x20372e78, 0x28141842);
+                self.shade(c, w, h);
+            }
+            if matches!(t, Theme::Abyss | Theme::Koi) {
                 c.grad(0., 0., w, 37., 0., 0x53ffffff, 0x00101944);
                 c.grad(0., 0., w, 5., 0., 0x5affffff, 0x00FFFFFF);
                 c.image("prism-logo.png", 26., 22., 27., 28.);
@@ -603,9 +603,12 @@ impl App {
             Theme::Jade => (0xff205c50, 0xff144439),
             Theme::Classic => (0xff101a26, 0xff101a26),
             Theme::Matrix => (0xff071c15, 0xff04110e),
+            Theme::Koi => (0xcc1e3462, 0x99132652),
             _ => (0x440e1848, 0x33101749),
         };
-        self.shade(c, w, h);
+        if t != Theme::Koi {
+            self.shade(c, w, h);
+        }
         c.grad(0., 0., w, 43., 0., a, b);
         c.line(0., 43., w, 43., p.line, 1.);
         let color = if t == Theme::Jade {
@@ -709,7 +712,7 @@ impl App {
     pub fn draw(&self, c: &mut Canvas, w: f32, h: f32) {
         let p = c.p;
         if self.mini {
-            if self.theme.studio() {
+            if matches!(self.theme, Theme::Abyss | Theme::Prism) {
                 c.image(
                     if self.theme == Theme::Abyss {
                         "abyss.jpg"
@@ -730,7 +733,7 @@ impl App {
             let (x, y, rw, rh) = self.header(c, w, h);
             if self.page != 6 {
                 let size = (rw
-                    / if self.theme == Theme::Abyss {
+                    / if matches!(self.theme, Theme::Abyss | Theme::Koi) {
                         888.
                     } else {
                         702.
@@ -823,7 +826,9 @@ impl App {
             h - 1.4,
             if self.theme.studio() { 8. } else { 5. },
             0,
-            if self.theme.studio() {
+            if self.theme == Theme::Koi {
+                p.line
+            } else if self.theme.studio() {
                 0x668ba3df
             } else {
                 p.line
@@ -876,7 +881,7 @@ impl App {
                         26.,
                         format!("alpha:{}", 60 + i * 10),
                         format!("{}", 60 + i * 10),
-                        self.opacity == 60 + i * 10,
+                        (if self.theme == Theme::Koi { self.koi_opacity } else { self.opacity }) == 60 + i * 10,
                     );
                 }
             } else {
@@ -941,7 +946,7 @@ impl App {
                     );
                 }
                 if self.menu == 1 {
-                    // This is a temporary view, separate from the six saved themes.
+                    // The seventh theme has its own live scene and playback control.
                     let row = y + if compact { 71. } else { 245. };
                     let bh = if compact { 21. } else { 34. };
                     let a = x + 8.;
@@ -949,11 +954,25 @@ impl App {
                     let mid = row + bh / 2.;
                     let divider = row - if compact { 3. } else { 7. };
                     c.line(a + 4., divider, a + bw - 4., divider, p.line, 1.);
-                    if c.hover(a, row, bw, bh) {
-                        c.rect(a, row, bw, bh, 8., p.wash, p.line);
+                    let active = self.theme == Theme::Koi;
+                    let mut toggle = bw;
+                    if let Some(paused) = crate::koi::paused() {
+                        toggle -= 32.;
+                        let button = a + bw - 28.;
+                        if c.hover(button, row, 28., bh) {
+                            c.rect(button, row, 28., bh, 8., p.wash, p.line);
+                        }
+                        c.icon(
+                            if paused { "player-play" } else { "player-pause" },
+                            button + 6., mid - 8., 16., p.accent,
+                        );
+                        c.hit(button, row, 28., bh, "koi-pause");
+                    }
+                    if c.hover(a, row, toggle, bh) || active {
+                        c.rect(a, row, toggle, bh, 8., p.wash, if active { p.accent } else { p.line });
                     }
                     let cx = a + 18.;
-                    c.circle(cx, mid, 8., 0xff148d91, 0x7affffff);
+                    c.circle(cx, mid, 8., 0xff296695, 0x7affffff);
                     c.chart(
                         &[(cx - 4., mid + 3.), (cx - 1., mid), (cx + 1., mid - 1.5)],
                         0.,
@@ -963,9 +982,13 @@ impl App {
                     c.circle(cx + 2., mid - 2., 2.4, 0xffffa05b, 0);
                     c.line(cx - 3., mid + 2., cx - 2., mid + 5., 0xffeffffa, 1.4);
                     c.line(cx - 3., mid + 2., cx - 6., mid + 1., 0xffeffffa, 1.4);
-                    c.text(a + 34., row, bw - 99., bh, "清溪锦鲤", 13., p.fg, false, -1);
-                    c.text(a + bw - 64., row, 54., bh, "Ctrl+K", 11.5, p.muted, false, 1);
-                    c.hit(a, row, bw, bh, "koi");
+                    c.text(a + 34., row, 61., bh, Theme::Koi.name(), 13., p.fg, active, -1);
+                    if active {
+                        c.icon("circle-check", a + toggle - 24., mid - 8., 16., p.accent);
+                    } else {
+                        c.text(a + toggle - 62., row, 52., bh, "Ctrl+K", 11.5, p.muted, false, 1);
+                    }
+                    c.hit(a, row, toggle, bh, "koi");
                 } else if self.menu == 2 {
                     c.button(
                         x + 8.,

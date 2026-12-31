@@ -41,7 +41,7 @@ public partial class PanelWindow {
         if(args.Contains("--calendar"))visible=Pages.Calendar;
         if(Multiple)Width=Math.Max(Width,Math.Min(1440,SystemParameters.WorkArea.Width-12));
         PreviewKeyDown+=(s,e)=>{
-            if(e.IsRepeat||e.Handled||pondOpen)return;
+            if(e.IsRepeat||e.Handled)return;
             if(e.Key==Key.F7)FocusPage(Pages.Calendar);
             else if(e.Key==Key.F8)FocusPage(Pages.Stocks);
             else if(e.Key==Key.F9)FocusPage(Pages.Markets);
@@ -54,7 +54,6 @@ public partial class PanelWindow {
         ShowPages(visible==page?(saved!=page?saved:Pages.Network):page);
     }
     void ShowPages(Pages pages){
-        if(pondOpen)ClosePond();
         if(mini)ToggleMini();
         visible=pages;
         if(Multiple&&WindowState==WindowState.Normal&&ActualWidth<1120&&IsLoaded){
@@ -237,11 +236,13 @@ public partial class PanelWindow {
             ((Button)ui.FindName("Single")).Click+=(s,e)=>accept(Pages.Network);
             fly.Opened+=(s,e)=>choices.Children[0].Focus();
         }else{
+            var file=System.IO.Path.Combine(Paths.Data,skin==Skin.Koi?"koi-opacity.txt":"opacity.txt");
             var slider=(Slider)ui.FindName("OpacitySlider");slider.Value=opacityPercent;
             var mode=(TextBlock)ui.FindName("Mode");
             Action update=()=>{
                 value.Text=opacityPercent+"%";
-                mode.Text=glassActive?"磨砂玻璃  ·  文字和图标保持清晰":opacityPercent==100?"纯色背景":"系统未启用透明效果，当前使用实色背景";
+                mode.Text=skin==Skin.Koi?"清溪锦鲤  ·  调低可看清水面和游鱼":
+                    glassActive?"磨砂玻璃  ·  文字和图标保持清晰":opacityPercent==100?"纯色背景":"系统未启用透明效果，当前使用实色背景";
             };
             update();int initial=opacityPercent;
             slider.ValueChanged+=(s,e)=>{
@@ -251,7 +252,10 @@ public partial class PanelWindow {
             };
             ((Button)ui.FindName("Reset")).Click+=(s,e)=>slider.Value=80;
             fly.Opened+=(s,e)=>slider.Focus();
-            fly.Closed+=(s,e)=>{if(initial!=opacityPercent)SaveOption(opacityFile,opacityPercent,"GlassSwitch");};
+            fly.Closed+=(s,e)=>{
+                int final=(int)Math.Round(slider.Value);
+                if(initial!=final)SaveOption(file,final,"GlassSwitch");
+            };
         }
         fly.IsOpen=true;
     }

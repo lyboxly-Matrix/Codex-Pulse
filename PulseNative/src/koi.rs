@@ -1,5 +1,5 @@
-//! Optional child-window host. All calls run on the Pulse UI thread, outside
-//! the Desktop borrow: the WebView can pump nested window messages.
+//! Offscreen pond renderer. Lifecycle and pointer calls run outside the Desktop
+//! borrow because WebView can pump nested messages. PondFrame only reads memory.
 use crate::{home, wide, H};
 use std::{cell::Cell, fs, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
 
@@ -9,18 +9,28 @@ const READY: &str = "PulsePondReady";
 
 type Show = unsafe extern "system" fn(H, *const u16) -> i32;
 type Notify = unsafe extern "system" fn(H);
+type Frame = unsafe extern "system" fn(H, *mut i32, *mut i32) -> *const u8;
+type Input = unsafe extern "system" fn(H, i32, i32, i32);
+type Pause = unsafe extern "system" fn(H, i32);
 
 #[derive(Clone, Copy)]
 struct Host {
     show: Show,
     resize: Notify,
     close: Notify,
-    focus: Notify,
+    frame: Frame,
+    input: Input,
+    pause: Option<Pause>,
 }
 
 thread_local! {
     static HOST: Cell<Option<Host>> = const { Cell::new(None) };
     static OWNER: Cell<H> = const { Cell::new(0) };
+    static READY_SHOWN: Cell<bool> = const { Cell::new(false) };
+    static SAVE_ON_DISPLAY: Cell<bool> = const { Cell::new(false) };
+    static PAUSED: Cell<bool> = const { Cell::new(false) };
+    static TRACKING: Cell<bool> = const { Cell::new(false) };
+    static PRESSED: Cell<bool> = const { Cell::new(false) };
 }
 
 #[link(name = "kernel32")]
@@ -59,7 +69,7 @@ fn module_path() -> Option<PathBuf> {
     macro_rules! asset {
         ($file:literal) => { ($file, include_bytes!(concat!(env!("POND_RESOURCES"), "\\", $file)) as &[u8]) };
     }
-    let dir = home().join("Pond-native.8");
+    let dir = home().join("Pond-native.9");
     if !dir.is_absolute() { return None; }
     fs::create_dir_all(&dir).ok()?;
     let regular = |path: &Path| {
@@ -103,8 +113,10 @@ unsafe fn load() -> Option<Host> {
     let show = GetProcAddress(module, b"PondShow\0".as_ptr());
     let resize = GetProcAddress(module, b"PondResize\0".as_ptr());
     let close = GetProcAddress(module, b"PondClose\0".as_ptr());
-    let focus = GetProcAddress(module, b"PondFocus\0".as_ptr());
-    if [show, resize, close, focus].contains(&0) {
+    let frame = GetProcAddress(module, b"PondFrame\0".as_ptr());
+    let input = GetProcAddress(module, b"PondInput\0".as_ptr());
+    let pause = GetProcAddress(module, b"PondPause\0".as_ptr());
+    if [show, resize, close, frame, input].contains(&0) {
         FreeLibrary(module);
         CoUninitialize();
         return None;
@@ -115,7 +127,9 @@ unsafe fn load() -> Option<Host> {
         show: std::mem::transmute::<H, Show>(show),
         resize: std::mem::transmute::<H, Notify>(resize),
         close: std::mem::transmute::<H, Notify>(close),
-        focus: std::mem::transmute::<H, Notify>(focus),
+        frame: std::mem::transmute::<H, Frame>(frame),
+        input: std::mem::transmute::<H, Input>(input),
+        pause: (pause != 0).then(|| std::mem::transmute::<H, Pause>(pause)),
     };
     HOST.set(Some(api));
     Some(api)
@@ -129,13 +143,14 @@ pub fn showing() -> bool {
     OWNER.get() != 0
 }
 
-pub unsafe fn open(h: H) -> Result<(), &'static str> {
+pub unsafe fn open(h: H, persist: bool) -> Result<(), &'static str> {
     let profile = home().join("PondWeb");
     let api = load().ok_or("清溪锦鲤不可用，请检查 Pond 组件。")?;
     if !profile.is_absolute() || fs::create_dir_all(&profile).is_err() {
         return Err("无法创建锦鲤数据目录，请检查写入权限。");
     }
     OWNER.set(h);
+    SAVE_ON_DISPLAY.set(persist);
     if (api.show)(h, path_wide(&profile).as_ptr()) < 0 {
         close(h);
         return Err("清溪锦鲤启动失败，请检查 WebView2。");
@@ -143,8 +158,31 @@ pub unsafe fn open(h: H) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub unsafe fn ready(h: H) {
-    SetPropW(h, wide(READY).as_ptr(), 1);
+pub fn remember() {
+    if READY_SHOWN.get() {
+        crate::shell::save("koi.txt", "1");
+    } else {
+        SAVE_ON_DISPLAY.set(true);
+    }
+}
+
+pub unsafe fn displayed() {
+    if showing() && !READY_SHOWN.get() {
+        if SAVE_ON_DISPLAY.replace(false) {
+            crate::shell::save("koi.txt", "1");
+        }
+        READY_SHOWN.set(SetPropW(OWNER.get(), wide(READY).as_ptr(), 1) != 0);
+    }
+}
+
+// Pointer belongs to the DLL and is valid only until the next UI message.
+pub unsafe fn frame() -> Option<(*const u8, i32, i32)> {
+    if !showing() {
+        return None;
+    }
+    let (mut width, mut height) = (0, 0);
+    let pixels = (HOST.get()?.frame)(OWNER.get(), &mut width, &mut height);
+    (!pixels.is_null() && width > 0 && height > 0).then_some((pixels, width, height))
 }
 
 pub unsafe fn resize(h: H) {
@@ -155,17 +193,51 @@ pub unsafe fn resize(h: H) {
     }
 }
 
-pub unsafe fn focus(h: H) {
-    if active(h) {
-        if let Some(api) = HOST.get() {
-            (api.focus)(h);
-        }
+pub fn paused() -> Option<bool> {
+    HOST.get()?.pause?;
+    showing().then_some(PAUSED.get())
+}
+
+pub unsafe fn toggle_pause(h: H) {
+    if let Some(pause) = HOST.get().and_then(|host| host.pause).filter(|_| active(h)) {
+        pointer(h, 4, 0, 0);
+        PAUSED.set(!PAUSED.get());
+        pause(h, i32::from(PAUSED.get()));
     }
+}
+
+pub unsafe fn pointer(h: H, kind: i32, x: i32, y: i32) {
+    let Some(api) = HOST.get().filter(|_| active(h) && !PAUSED.get()) else {
+        return;
+    };
+    match kind {
+        0 => TRACKING.set(true),
+        1 => {
+            TRACKING.set(true);
+            PRESSED.set(true);
+        }
+        2 if !PRESSED.replace(false) => return,
+        4 => {
+            if !TRACKING.replace(false) {
+                return;
+            }
+            if PRESSED.replace(false) {
+                (api.input)(h, 3, x, y);
+            }
+        }
+        _ => {}
+    }
+    (api.input)(h, kind, x, y);
 }
 
 pub unsafe fn close(h: H) {
     if active(h) {
         OWNER.set(0);
+        READY_SHOWN.set(false);
+        SAVE_ON_DISPLAY.set(false);
+        TRACKING.set(false);
+        PRESSED.set(false);
+        PAUSED.set(false);
         RemovePropW(h, wide(READY).as_ptr());
         if let Some(api) = HOST.get() {
             (api.close)(h);

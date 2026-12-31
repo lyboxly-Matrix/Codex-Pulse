@@ -4,13 +4,15 @@ Windows x64 原生 Rust 桌面工具。打开后优先显示 Codex 重连趋势�
 
 **[下载托盘版 ZIP](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest/download/Codex-Pulse-windows-x64.zip)** · [下载单文件 EXE](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest/download/Codex-Pulse.exe) · [发布记录与校验值](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/latest) · [Rust 源码与构建说明](PulseNative/README.md)
 
-## 清溪锦鲤
+## 清溪锦鲤主题
 
-点调色板下方的「清溪锦鲤」或按 **Ctrl+K**，即可在主窗口内观鱼。轻点唤鱼、慢移跟随、快划惊鱼、长按投喂。按 **Esc** 或点返回箭头回到之前的页面。原有主题和同屏选择都保留。
+在调色板选择第七个主题「清溪锦鲤」，小鱼会在半透明面板下游动。原有功能和同屏布局可以直接使用。点击空白处唤鱼、慢移引鱼、快划惊鱼、长按投喂。按 **Ctrl+K** 与上一主题互换。切回其他六个主题时，游鱼停止，原有背景恢复。
 
-原生版的 ZIP 和 EXE 均含[鱼缸组件](Pond/README.md)，首次观鱼时加载 Edge WebView2 运行时。可加启动参数 `--koi` 直接进入。默认启动仍显示原来的工作页面。
+ZIP 和 EXE 均含[锦鲤组件](Pond/README.md)。仅锦鲤主题需要 Microsoft Edge WebView2 运行时。启动参数 `--koi` 可临时预览，手动选择的主题会保存。
 
-![清溪锦鲤窗口](docs/koi.png)
+![清溪锦鲤主题下的万年历](docs/koi.png)
+
+用 `--koi --calendar` 启动可直接打开图中的万年历。锦鲤主题的背景不透明度单独保存，默认 80%。[查看网络监控面板示例（模拟数据）](docs/koi-monitor.png)
 
 ## 运行与更新
 
@@ -36,4 +38,4 @@ Windows x64 原生 Rust 桌面工具。打开后优先显示 Codex 重连趋势�
 
 当前 Rust 版位于 [PulseNative](PulseNative)。在 D 盘源码目录使用 PowerShell 运行 `.\PulseNative\Build.ps1`，需要 Windows x64 MSVC 工具链与 Windows SDK，详见[构建说明](PulseNative/README.md#重新构建)。开发和截图须使用隔离数据目录和 `--no-tray`。
 
-根目录的 C#、XAML 和 `Build.ps1` 保留给 WPF 版。[WPF 文档](README-WPF.md) · [WPF 1.19.0 兼容包](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/download/v2.0.0-native.8/Codex-Pulse-WPF-windows-x64.zip)
+根目录的 C#、XAML 和 `Build.ps1` 保留给 WPF 版。[WPF 文档](README-WPF.md) · [WPF 1.19.1 兼容包](https://github.com/lyboxly-Matrix/Codex-Pulse/releases/download/v2.0.0-native.9/Codex-Pulse-WPF-windows-x64.zip)

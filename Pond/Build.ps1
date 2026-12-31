@@ -25,7 +25,7 @@ foreach($pair in @{'BED'='stones.png';'GLASS'='water.png';'FISH'='fish.png';'SIL
 foreach($pair in @{'SIM'='swim.js';'WATER'='water.js';'RENDER'='render.js';'UI'='controls.js'}.GetEnumerator()){
     $page=$page.Replace("@@$($pair.Key)@@",(Read-Scene $pair.Value))
 }
-$page=$page.Replace('@@PULSEJS@@',(Read-Scene 'Pulse.js')).Replace('@@PULSECSS@@',(Read-Scene 'Pulse.css'))
+$page=$page.Replace('@@PULSEJS@@',(Read-Scene 'Pulse.js'))
 if($page.Contains('@@')){throw 'Unresolved resource'}
 Push-Location -LiteralPath $BuildDir
 try {
