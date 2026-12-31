@@ -18,3 +18,9 @@ CodexPulse/
 *.dpapi
 *.holdings
 /design-qa.md
+
+!/PulseNative/Cargo.toml
+/PulseNative/target/
+work/
+outputs/
+数据/
