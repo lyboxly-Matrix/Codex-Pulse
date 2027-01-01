@@ -122,8 +122,8 @@ impl App {
         self.auto = enabled;
         self.res.invalidate_startup();
     }
-    pub fn tick(&mut self, shown: bool) {
-        let visible = if !shown {
+    fn visible_pages(&self, shown: bool) -> u32 {
+        if !shown {
             0
         } else if self.mini {
             1
@@ -131,7 +131,17 @@ impl App {
             self.mask
         } else {
             1 << self.page
-        };
+        }
+    }
+    pub fn attach_resources(&mut self, window: isize) {
+        self.res.window = window;
+        self.sync_resources(true);
+    }
+    pub fn sync_resources(&mut self, shown: bool) -> bool {
+        self.res.sync_samples(self.visible_pages(shown) & 32 != 0)
+    }
+    pub fn tick(&mut self, shown: bool) {
+        let visible = self.visible_pages(shown);
         self.net.tick(visible & 1 != 0);
         self.weather.tick(visible & 2 != 0);
         self.calendar.tick(visible & 4 != 0);

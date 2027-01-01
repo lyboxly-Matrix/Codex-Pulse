@@ -7,9 +7,13 @@ use crate::{
 };
 use std::{
     cell::Cell,
-    collections::{HashMap, VecDeque},
-    sync::mpsc::{self, Receiver, Sender},
+    collections::{HashMap, HashSet, VecDeque},
+    sync::{
+        mpsc::{self, Receiver, Sender},
+        Arc, Mutex,
+    },
     thread,
+    time::{Duration, Instant},
 };
 #[link(name = "shell32")]
 extern "system" {
@@ -35,7 +39,7 @@ impl Drop for Icon {
         }
     }
 }
-fn icons(paths: Vec<String>, tx: Sender<Event>) {
+fn icons(paths: Vec<String>, tx: Sender<Event>, live: bool) {
     let mut found = HashMap::new();
     for path in paths {
         if path.as_bytes().get(1) != Some(&b':')
@@ -51,15 +55,18 @@ fn icons(paths: Vec<String>, tx: Sender<Event>) {
             }
         }
     }
-    let _ = tx.send(Event::Icons(found));
+    let _ = tx.send(Event::Icons(found, live));
 }
-fn top(r: &Report, mem: bool) -> Vec<&Row> {
+fn top(r: &Report, mem: bool) -> Vec<usize> {
     let mut rows: Vec<_> = r
         .apps
         .iter()
-        .filter(|a| if mem { a.bytes > 0 } else { a.cpu > 0. })
+        .enumerate()
+        .filter(|(_, a)| if mem { a.bytes > 0 } else { a.cpu > 0. })
+        .map(|(i, _)| i)
         .collect();
-    rows.sort_by(|a, b| {
+    rows.sort_by(|&a, &b| {
+        let (a, b) = (&r.apps[a], &r.apps[b]);
         if mem {
             b.bytes.cmp(&a.bytes)
         } else {
@@ -81,8 +88,13 @@ fn appname(r: &Row) -> &str {
     }
 }
 fn key(r: &Row) -> String {
-    let (pid, born) = r.members.first().copied().unwrap_or_default();
-    format!("end:{pid}:{born}")
+    // A new child must not silently join an action between mouse down and up.
+    use std::fmt::Write;
+    let mut id = String::from("end:");
+    for (pid, born) in &r.members {
+        let _ = write!(&mut id, "{pid}:{born},");
+    }
+    id
 }
 fn gb(n: i64) -> f64 {
     n as f64 / 1073741824.
@@ -209,6 +221,44 @@ const PATH_ROWS: usize = 7;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn half_second_samples_use_real_elapsed_time_and_expire() {
+        let mut history = History::default();
+        let start = Instant::now();
+        for i in 0..=120 {
+            history.push(start + PERIOD * i, i as f64 / 2.);
+        }
+        assert_eq!(history.points.len(), 121);
+        history.push(start + Duration::from_millis(60505), 90.);
+        assert_eq!(
+            history.points.front().unwrap().0,
+            start + Duration::from_secs(1)
+        );
+        history.push(start + Duration::from_secs(72), -1.);
+        assert!(history.points.is_empty());
+    }
+
+    #[test]
+    fn rankings_and_actions_follow_current_process_identities() {
+        let mut page = Page::new();
+        page.report.apps = (1..=8)
+            .map(|i| Row {
+                cpu: i as f64,
+                bytes: 100 - i as i64,
+                members: vec![(i, 42)],
+                ..Default::default()
+            })
+            .collect();
+        assert_eq!(top(&page.report, false), [7, 6, 5, 4, 3]);
+        assert_eq!(top(&page.report, true), [0, 1, 2, 3, 4]);
+        let action = key(&page.report.apps[0]);
+        page.report.apps[0].members.push((20, 44));
+        page.click(&action);
+        assert!(page.target.is_none());
+        page.click(&key(&page.report.apps[0]));
+        assert_eq!(page.target.as_ref().unwrap().app.members.len(), 2);
+    }
 
     #[test]
     fn running_is_not_limited_to_registered_sources() {
@@ -339,29 +389,139 @@ mod tests {
         assert_eq!(lines.concat(), path);
     }
 }
+const PERIOD: Duration = Duration::from_millis(500);
+const WINDOW: Duration = Duration::from_secs(60);
+
+struct Sample {
+    at: Instant,
+    wall: i64,
+    report: Report,
+    ranks: [Vec<usize>; 2],
+}
+#[derive(Default)]
+struct Slot {
+    active: bool,
+    latest: Option<Result<Sample, u32>>,
+}
+struct Sampler {
+    slot: Arc<Mutex<Slot>>,
+    wake: mpsc::SyncSender<()>,
+}
+impl Sampler {
+    fn new(window: isize) -> Self {
+        let (wake, rx) = mpsc::sync_channel(1);
+        let slot = Arc::new(Mutex::new(Slot::default()));
+        let shared = slot.clone();
+        thread::spawn(move || {
+            let mut prior = Previous::default();
+            let mut due: Option<Instant> = None;
+            loop {
+                // No timer or process enumeration while the page is hidden.
+                match due {
+                    Some(t) => match rx.recv_timeout(t.saturating_duration_since(Instant::now())) {
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        _ => {}
+                    },
+                    None if rx.recv().is_err() => break,
+                    None => {}
+                }
+                if !shared.lock().unwrap().active {
+                    due = None;
+                    continue;
+                }
+                let at = Instant::now();
+                let wall = now();
+                let result = resources::frame(&prior).map(|(next, mut report)| {
+                    prior = next;
+                    report
+                        .apps
+                        .sort_by_cached_key(|r| (r.name.to_lowercase(), r.path.to_lowercase()));
+                    for row in &mut report.apps {
+                        row.members.sort_unstable();
+                    }
+                    let ranks = [top(&report, false), top(&report, true)];
+                    Sample {
+                        at,
+                        wall,
+                        report,
+                        ranks,
+                    }
+                });
+                // Never queue a backlog of stale frames or paint messages.
+                let notify = {
+                    let mut slot = shared.lock().unwrap();
+                    slot.active && slot.latest.replace(result).is_none()
+                };
+                if notify {
+                    crate::notify_resources(window);
+                }
+                // Count capture time in the period. Skip missed deadlines.
+                let next = at + PERIOD;
+                let done = Instant::now();
+                due = Some(if next > done { next } else { done + PERIOD });
+            }
+        });
+        Self { slot, wake }
+    }
+    fn take(&self, active: bool) -> Option<Result<Sample, u32>> {
+        let mut slot = self.slot.lock().unwrap();
+        if slot.active != active {
+            slot.active = active;
+            let _ = self.wake.try_send(());
+        }
+        slot.latest.take().filter(|_| active)
+    }
+}
+
+#[derive(Default)]
+struct History {
+    points: VecDeque<(Instant, f64)>,
+}
+impl History {
+    fn push(&mut self, at: Instant, v: f64) {
+        if self
+            .points
+            .back()
+            .is_some_and(|p| at.duration_since(p.0) > Duration::from_secs(10))
+        {
+            self.points.clear();
+        }
+        while self
+            .points
+            .front()
+            .is_some_and(|p| at.duration_since(p.0) > WINDOW)
+        {
+            self.points.pop_front();
+        }
+        if v >= 0. && v.is_finite() {
+            self.points.push_back((at, v));
+        }
+    }
+}
 enum Event {
-    Frame(Result<(Previous, Report), u32>),
     Items {
         items: Vec<Entry>,
         startup: bool,
         undo: bool,
     },
-    Icons(HashMap<String, Icon>),
+    Icons(HashMap<String, Icon>, bool),
     Done(String),
     StartupDone(String, Vec<Entry>, bool, bool),
 }
 pub struct Page {
     tx: Sender<Event>,
     rx: Receiver<Event>,
-    prior: Previous,
+    pub(super) window: isize,
+    sampler: Option<Sampler>,
     report: Report,
-    history: VecDeque<(i64, f64, f64)>,
+    ranks: [Vec<usize>; 2],
+    history: [History; 2],
     items: Vec<Entry>,
     images: HashMap<String, Icon>,
-    next: i64,
+    fetching_icons: bool,
+    missed_icons: HashSet<String>,
     scan: i64,
     last: i64,
-    loading: bool,
     scanning: bool,
     working: bool,
     search: String,
@@ -380,15 +540,17 @@ impl Page {
         let mut s = Self {
             tx,
             rx,
-            prior: Default::default(),
+            window: 0,
+            sampler: None,
             report: Default::default(),
+            ranks: Default::default(),
             history: Default::default(),
             items: vec![],
             images: HashMap::new(),
-            next: 0,
+            fetching_icons: false,
+            missed_icons: Default::default(),
             scan: 0,
             last: 0,
-            loading: false,
             scanning: false,
             working: false,
             search: String::new(),
@@ -410,12 +572,14 @@ impl Page {
             s.report.used = 17609365913;
             s.report.cpu = 3.8;
             s.last = now();
+            let end = Instant::now();
             for i in 0..31 {
-                s.history.push_back((
-                    s.last - 60 + i * 2,
+                let at = end - Duration::from_secs(60 - i * 2);
+                s.history[0].push(
+                    at,
                     [3.2, 3.7, 3.1, 4., 3.2, 3., 4.7, 3.1, 3.2, 4., 3., 10.4][i as usize % 12],
-                    51.2 + (i as f64 / 8.).sin() * 0.25,
-                ));
+                );
+                s.history[1].push(at, 51.2 + (i as f64 / 8.).sin() * 0.25);
             }
             for (i, (n, note, mb)) in [
                 ("msedge", "浏览网页", 1310),
@@ -447,6 +611,7 @@ impl Page {
                 });
                 s.items.push(entry);
             }
+            s.ranks = [top(&s.report, false), top(&s.report, true)];
         }
         s
     }
@@ -458,64 +623,86 @@ impl Page {
         // stale reply is discarded, then refresh when the page is visible.
         self.scan = 0;
     }
+    fn request_sample(&self) {
+        if let Some(sampler) = &self.sampler {
+            let _ = sampler.wake.try_send(());
+        }
+    }
+    pub fn sync_samples(&mut self, active: bool) -> bool {
+        if active && self.window != 0 && !sample() && self.sampler.is_none() {
+            self.sampler = Some(Sampler::new(self.window));
+        }
+        let Some(result) = self.sampler.as_ref().and_then(|s| s.take(active)) else {
+            return false;
+        };
+        match result {
+            Ok(Sample {
+                at,
+                wall,
+                report,
+                ranks,
+            }) => {
+                self.last = wall;
+                self.history[0].push(at, report.cpu);
+                let mem = if report.total > 0 {
+                    100. * report.used as f64 / report.total as f64
+                } else {
+                    -1.
+                };
+                self.history[1].push(at, mem);
+                self.ranks = ranks;
+                self.report = report;
+                if self.msg.starts_with("资源采样失败") {
+                    self.msg.clear();
+                }
+                self.fetch_icons();
+            }
+            Err(e) => {
+                self.msg = format!("资源采样失败 · {e}");
+                self.last = 0;
+                self.ranks = Default::default();
+                self.report = Report::default();
+            }
+        }
+        true
+    }
+    fn fetch_icons(&mut self) {
+        if self.fetching_icons {
+            return;
+        }
+        let mut rows: Vec<_> = self
+            .ranks
+            .iter()
+            .flatten()
+            .map(|&i| &self.report.apps[i])
+            .collect();
+        if self.filter == 3 {
+            let shown = listings(&self.report.apps, &self.items, 3, &self.search);
+            rows.extend(
+                shown
+                    .into_iter()
+                    .skip(self.offset.min(self.limit.get()))
+                    .take(20)
+                    .filter_map(|e| e.app),
+            );
+        }
+        let paths: Vec<_> = rows
+            .into_iter()
+            .filter(|r| {
+                !self.images.contains_key(&r.path) && self.missed_icons.insert(r.path.clone())
+            })
+            .map(|r| r.path.clone())
+            .collect();
+        if !paths.is_empty() {
+            self.fetching_icons = true;
+            let tx = self.tx.clone();
+            thread::spawn(move || icons(paths, tx, true));
+        }
+    }
     pub fn tick(&mut self, active: bool, startup: &mut bool) {
         let t = now();
         while let Ok(event) = self.rx.try_recv() {
             match event {
-                Event::Frame(result) => {
-                    self.loading = false;
-                    match result {
-                        Ok((prior, mut report)) => {
-                            self.prior = prior;
-                            report.apps.sort_by_cached_key(|r| {
-                                (r.name.to_lowercase(), r.path.to_lowercase())
-                            });
-                            self.report = report;
-                            self.last = t;
-                            let mut rows = top(&self.report, false);
-                            rows.extend(top(&self.report, true));
-                            if active && self.filter == 3 {
-                                let shown =
-                                    listings(&self.report.apps, &self.items, 3, &self.search);
-                                rows.extend(
-                                    shown
-                                        .into_iter()
-                                        .skip(self.offset.min(self.limit.get()))
-                                        .take(20)
-                                        .filter_map(|e| e.app),
-                                );
-                            }
-                            let paths = rows
-                                .into_iter()
-                                .filter(|r| !self.images.contains_key(&r.path))
-                                .map(|r| r.path.clone())
-                                .collect::<Vec<_>>();
-                            if !paths.is_empty() {
-                                let tx = self.tx.clone();
-                                thread::spawn(move || icons(paths, tx));
-                            }
-                            while self
-                                .history
-                                .front()
-                                .is_some_and(|a| a.0 < t - 60 || a.0 > t)
-                            {
-                                self.history.pop_front();
-                            }
-                            if self.report.cpu >= 0. {
-                                self.history.push_back((
-                                    t,
-                                    self.report.cpu,
-                                    100. * self.report.used as f64
-                                        / self.report.total.max(1) as f64,
-                                ));
-                            }
-                        }
-                        Err(e) => {
-                            self.msg = format!("资源采样失败 · {e}");
-                            self.report = Report::default();
-                        }
-                    }
-                }
                 Event::Items {
                     items,
                     startup: enabled,
@@ -529,7 +716,10 @@ impl Page {
                     self.undo = undo;
                     *startup = enabled;
                 }
-                Event::Icons(v) => {
+                Event::Icons(v, live) => {
+                    if live {
+                        self.fetching_icons = false;
+                    }
                     if self.images.len() > 320 {
                         self.images.clear();
                     }
@@ -548,23 +738,16 @@ impl Page {
                     self.msg = msg;
                     self.working = false;
                     self.invalidate_startup();
-                    self.next = 0;
+                    self.request_sample();
                 }
             }
         }
+        self.sync_samples(active);
         if !active || sample() {
             return;
         }
-        if !self.loading && t >= self.next {
-            self.loading = true;
-            self.next = t + 2;
-            let prev = std::mem::take(&mut self.prior);
-            let tx = self.tx.clone();
-            thread::spawn(move || {
-                let _ = tx.send(Event::Frame(resources::frame(&prev)));
-            });
-        }
         if !self.scanning && !self.working && t >= self.scan {
+            self.missed_icons.clear();
             self.scanning = true;
             self.scan = t + 30;
             let tx = self.tx.clone();
@@ -576,7 +759,7 @@ impl Page {
                     startup: inventory::self_enabled(),
                     undo: inventory::can_undo(),
                 });
-                icons(paths, tx);
+                icons(paths, tx, false);
             });
         }
     }
@@ -701,7 +884,7 @@ impl Page {
         match id {
             "refresh" => {
                 self.invalidate_startup();
-                self.next = 0;
+                self.request_sample();
             }
             "undo" => self.update_startup(inventory::undo),
             _ if id.starts_with("end:") || id.starts_with("view:end:") => {
@@ -768,9 +951,10 @@ impl Page {
             true,
             -1,
         );
-        let peak = self.history.iter().map(|a| a.1).fold(0., f64::max);
-        let mean = self.history.iter().map(|a| a.1).sum::<f64>() / self.history.len().max(1) as f64;
-        let values = if self.last == 0 || (!mem && self.history.is_empty()) {
+        let history = &self.history[mem as usize].points;
+        let peak = history.iter().map(|a| a.1).fold(0., f64::max);
+        let mean = history.iter().map(|a| a.1).sum::<f64>() / history.len().max(1) as f64;
+        let values = if self.last == 0 || v < 0. {
             ["正在采样…".into(), String::new()]
         } else if mem {
             [
@@ -796,13 +980,12 @@ impl Page {
         let left = x + if narrow { 178. } else { 186. };
         let right = x + w - 16.;
         let (lo, hi) = if mem {
-            let mn = self
-                .history
+            let mn = history
                 .iter()
-                .map(|a| a.2)
+                .map(|a| a.1)
                 .fold(100f64, f64::min)
                 .min(v.max(0.));
-            let mx = self.history.iter().map(|a| a.2).fold(0f64, f64::max).max(v);
+            let mx = peak.max(v);
             (
                 ((mn - 2.) / 5.).floor().max(0.) * 5.,
                 ((mx + 2.) / 5.).ceil().min(20.) * 5.,
@@ -845,13 +1028,13 @@ impl Page {
                 a += 7.;
             }
         }
-        let pts: Vec<_> = self
-            .history
+        let end = history.back().map(|p| p.0);
+        let pts: Vec<_> = history
             .iter()
-            .map(|(t, cpu, m)| {
-                let a = if mem { *m } else { *cpu };
+            .map(|&(t, a)| {
+                let age = end.unwrap_or(t).duration_since(t).as_secs_f32();
                 (
-                    right - 3. - (right - left - 3.) * ((self.last - *t) as f32 / 60.),
+                    right - 3. - (right - left - 3.) * (age / WINDOW.as_secs_f32()),
                     89. - 36. * ((a - lo) / (hi - lo)) as f32,
                 )
             })
@@ -862,7 +1045,7 @@ impl Page {
             c.circle(a, b, 2.7, col, 0);
         }
         c.line(x + 14., 104., right, 104., p.line, 1.);
-        let rows = top(r, mem);
+        let rows = &self.ranks[mem as usize];
         if rows.is_empty() {
             c.text(
                 x,
@@ -882,7 +1065,8 @@ impl Page {
         }
         let value = |a: &Row| if mem { a.bytes as f64 } else { a.cpu };
         let pitch = (height - 102.) / 5.;
-        for (i, row) in rows.iter().enumerate() {
+        for (i, &index) in rows.iter().enumerate() {
+            let row = &r.apps[index];
             let y = 108. + pitch * i as f32 + (pitch - 26.) / 2.;
             let len = if under_name {
                 right - x - 72.
@@ -949,7 +1133,7 @@ impl Page {
             c.rect(
                 bar_x,
                 bar_y,
-                (len * (value(row) / value(rows[0])) as f32).max(2.),
+                (len * (value(row) / value(&r.apps[rows[0]])) as f32).max(2.),
                 bar_h,
                 (bar_h / 2.).min(2.),
                 col,
@@ -1143,7 +1327,7 @@ impl Page {
             );
         }
         if entries.is_empty() {
-            let status = if running && self.last == 0 && self.loading {
+            let status = if running && self.last == 0 && self.sampler.is_some() {
                 "正在采样…"
             } else if running && self.search.trim().is_empty() {
                 "暂无可读取的应用"
@@ -1353,7 +1537,7 @@ impl Page {
                 h - 39.,
                 141.,
                 31.,
-                format!("每 2 秒 · {hh:02}:{mm:02}:{ss:02}"),
+                format!("每 0.5 秒 · {hh:02}:{mm:02}:{ss:02}"),
                 11.5,
                 p.muted,
                 false,

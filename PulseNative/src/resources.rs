@@ -3,6 +3,7 @@
 //! stable identities to distinguish restarted processes.
 use std::collections::HashMap;
 use std::mem::size_of;
+use std::sync::Arc;
 
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
@@ -549,6 +550,35 @@ mod tests {
         let cached = unsafe { Box::from_raw(next.lease) };
         assert!(cached.rows.iter().any(|p| p.pid == pid && p.path.is_null()));
     }
+
+    #[test]
+    fn frame_reuses_owned_path_only_for_the_same_instance() {
+        let pid = unsafe { GetCurrentProcessId() };
+        let (first, _) = frame(&Previous::default()).unwrap();
+        let key = *first.items.keys().find(|k| k.0 == pid).unwrap();
+        let path = &first.items[&key].path;
+        let (mut second, report) = frame(&first).unwrap();
+        assert!(Arc::ptr_eq(path, &second.items[&key].path));
+        assert!(report.apps.iter().any(|r| r.members.contains(&key)));
+
+        let mut old = second.items.remove(&key).unwrap();
+        old.path = Arc::from(r"D:\expired.exe");
+        let expired = (pid, key.1 - 1);
+        second.items.insert(expired, old);
+        let (fresh, _) = frame(&second).unwrap();
+        assert_eq!(&fresh.items[&key].path, path);
+        assert!(!fresh.items.contains_key(&expired));
+    }
+
+    #[test]
+    fn empty_cached_path_is_requeried() {
+        let pid = unsafe { GetCurrentProcessId() };
+        let (mut prior, _) = frame(&Previous::default()).unwrap();
+        let key = *prior.items.keys().find(|k| k.0 == pid).unwrap();
+        prior.items.get_mut(&key).unwrap().path = Arc::from("");
+        let (next, _) = frame(&prior).unwrap();
+        assert!(!next.items[&key].path.is_empty());
+    }
 }
 #[derive(Default, Clone)]
 pub struct Row {
@@ -566,17 +596,32 @@ pub struct Report {
     pub total: i64,
     pub used: i64,
 }
+struct CachedProcess {
+    processor: i64,
+    path: Arc<str>,
+}
 #[derive(Default)]
 pub struct Previous {
     clock: Clock,
-    items: HashMap<(u32, i64), i64>,
+    items: HashMap<(u32, i64), CachedProcess>,
 }
 pub fn frame(prior: &Previous) -> Result<(Previous, Report), u32> {
     #[link(name = "kernel32")]
     extern "system" {
         fn QueryPerformanceFrequency(q: *mut i64) -> i32;
     }
-    let snapshot = sample(&[])?;
+    let known: Vec<_> = prior
+        .items
+        .iter()
+        .filter_map(|(&(pid, created), item)| {
+            (created > 0 && !item.path.is_empty()).then_some(Identity {
+                created,
+                pid,
+                reserved: 0,
+            })
+        })
+        .collect();
+    let snapshot = sample(&known)?;
     let batch = unsafe { Box::from_raw(snapshot.lease) };
     let mut frequency = 0;
     unsafe {
@@ -594,32 +639,48 @@ pub fn frame(prior: &Previous) -> Result<(Previous, Report), u32> {
     };
     let mut members = vec![];
     for r in &batch.rows {
-        if r.chars == 0 || r.path.is_null() {
-            continue;
-        }
-        let path = String::from_utf16_lossy(unsafe {
-            std::slice::from_raw_parts(r.path, r.chars as usize)
-        });
+        let key = (r.pid, r.created);
+        let previous = prior.items.get(&key);
+        // Only a matching identity can borrow the previous frame's owned path.
+        // A new path must be copied before the snapshot lease is released.
+        let path: Arc<str> = match (r.path.is_null(), r.chars) {
+            (true, 0) if r.created > 0 => {
+                let Some(item) = previous.filter(|p| !p.path.is_empty()) else {
+                    continue;
+                };
+                Arc::clone(&item.path)
+            }
+            (false, n) if n > 0 => {
+                String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(r.path, n as usize) })
+                    .into()
+            }
+            _ => continue,
+        };
         let group = *names.entry(path.to_lowercase()).or_insert_with(|| {
-            let name = std::path::Path::new(&path)
+            let name = std::path::Path::new(&*path)
                 .file_stem()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
             report.apps.push(Row {
-                path,
+                path: path.to_string(),
                 name,
                 ..Default::default()
             });
             report.apps.len() - 1
         });
-        report.apps[group].members.push((r.pid, r.created));
-        let key = (r.pid, r.created);
-        next.items.insert(key, r.processor);
+        report.apps[group].members.push(key);
+        next.items.insert(
+            key,
+            CachedProcess {
+                processor: r.processor,
+                path,
+            },
+        );
         members.push(Member {
             created: r.created,
             processor: r.processor,
-            baseline: prior.items.get(&key).copied().unwrap_or(-1),
+            baseline: previous.map_or(-1, |p| p.processor),
             working: r.working,
             group: group as u32,
             window: r.window,

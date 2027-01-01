@@ -26,6 +26,12 @@ use std::{cell::RefCell, env, fs};
 use ui::{Canvas, Hit, Renderer};
 use util::*;
 type H = isize;
+const RESOURCE_READY: u32 = 0x8053;
+fn notify_resources(window: H) {
+    unsafe {
+        PostMessageW(window, RESOURCE_READY, 0, 0);
+    }
+}
 #[derive(Default, Copy, Clone, Debug, PartialEq)]
 #[repr(C)]
 struct Rect {
@@ -309,6 +315,7 @@ impl Desktop {
                 return;
             }
             "min" => {
+                self.app.sync_resources(false);
                 self.render.release_banner();
                 self.frame = frame::Frame::default();
                 ShowWindow(h, if self.tray { 0 } else { 6 });
@@ -556,6 +563,7 @@ unsafe extern "system" fn window(h: H, m: u32, w: usize, l: H) -> H {
                 return None;
             }
             0x05 => {
+                d.app.sync_resources(w != 1 && IsWindowVisible(h) != 0);
                 if w == 1 {
                     d.render.release_banner();
                     d.frame = frame::Frame::default();
@@ -564,6 +572,15 @@ unsafe extern "system" fn window(h: H, m: u32, w: usize, l: H) -> H {
                     ShowWindow(h, 0);
                 }
                 InvalidateRect(h, 0, 0);
+            }
+            0x18 => {
+                d.app.sync_resources(w != 0 && IsIconic(h) == 0);
+                return None;
+            }
+            RESOURCE_READY => {
+                if d.app.sync_resources(IsIconic(h) == 0 && IsWindowVisible(h) != 0) {
+                    refresh(h);
+                }
             }
             0x317 | 0x318 => {
                 let mut r = Rect::default();
@@ -922,6 +939,11 @@ fn main() {
         }
         SetTimer(h, 1, 250, 0);
         ShowWindow(h, 5);
+        DESK.with(|s| {
+            if let Some(d) = s.borrow_mut().as_mut() {
+                d.app.attach_resources(h);
+            }
+        });
         let specified = ui::THEMES.iter().any(|t| args.contains(&format!("--{t:?}").to_lowercase()));
         if start_pond || (!specified && shell::pref("koi.txt") == "1") {
             PostMessageW(h, koi::OPEN, 0, 0);
