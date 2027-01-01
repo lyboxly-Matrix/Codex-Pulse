@@ -274,6 +274,7 @@ impl App {
     }
     fn controls(&self, c: &mut Canvas, w: f32, y: f32, compact: bool) {
         let prism = self.theme == Theme::Prism;
+        let pond = self.theme == Theme::Koi;
         let bar = if compact { 30. } else { 36. };
         let color = if c.theme == Theme::Jade {
             0xffe9f9f3
@@ -325,6 +326,8 @@ impl App {
             if hv || i >= 3 && !compact || *id == "pin" && self.pinned {
                 let fill = if *id == "close" {
                     0xffba314b
+                } else if pond {
+                    if hv || *id == "pin" && self.pinned { 0x4697eadd } else { c.p.wash }
                 } else if hv || *id == "pin" && self.pinned {
                     0x46b4dbff
                 } else {
@@ -348,7 +351,8 @@ impl App {
             let sw = if compact { 61. } else { 95. };
             x += bar / 2. - sw - 9.;
             if !compact {
-                c.rect(x, y - 15., sw, 30., 10., 0x167dc3ff, 0);
+                let fill = if pond { c.p.wash } else { 0x167dc3ff };
+                c.rect(x, y - 15., sw, 30., 10., fill, 0);
             }
             let fg = if self.auto {
                 color
@@ -372,7 +376,7 @@ impl App {
                 25.,
                 14.,
                 7.,
-                if self.auto { c.p.accent } else { 0x33a2b6d1 },
+                if self.auto { c.p.accent } else if pond { c.p.line } else { 0x33a2b6d1 },
                 0,
             );
             c.circle(
@@ -414,7 +418,15 @@ impl App {
         } else {
             16.
         };
-        if sel || hover || compact {
+        if c.theme == Theme::Koi && (sel || hover) {
+            let (top, bottom, edge) = if sel {
+                (0x583ca595, 0x5a11635e, 0x889ce0d3)
+            } else {
+                (c.p.wash, 0x07388d87, c.p.line)
+            };
+            c.grad(x, y, w, h, radius, top, bottom);
+            c.rect(x, y, w, h, radius, 0, edge);
+        } else if sel || hover || compact {
             c.grad(
                 x,
                 y,
@@ -474,9 +486,15 @@ impl App {
                 self.shade(c, w, h);
             }
             if matches!(t, Theme::Abyss | Theme::Koi) {
-                c.grad(0., 0., w, 37., 0., 0x53ffffff, 0x00101944);
-                c.grad(0., 0., w, 5., 0., 0x5affffff, 0x00FFFFFF);
-                c.image("prism-logo.png", 26., 22., 27., 28.);
+                if t == Theme::Koi {
+                    c.grad(0., 0., w, 70., 0., 0x86051d21, 0x00051d21);
+                    c.grad(0., 0., w, 18., 0., 0x29d3fff4, 0x00d3fff4);
+                    c.image("koi-logo", 26., 22., 27., 28.);
+                } else {
+                    c.grad(0., 0., w, 37., 0., 0x53ffffff, 0x00101944);
+                    c.grad(0., 0., w, 5., 0., 0x5affffff, 0x00FFFFFF);
+                    c.image("prism-logo.png", 26., 22., 27., 28.);
+                }
                 c.text(
                     64.,
                     15.,
@@ -603,7 +621,7 @@ impl App {
             Theme::Jade => (0xff205c50, 0xff144439),
             Theme::Classic => (0xff101a26, 0xff101a26),
             Theme::Matrix => (0xff071c15, 0xff04110e),
-            Theme::Koi => (0xcc1e3462, 0x99132652),
+            Theme::Koi => (0xcc10383d, 0x99062229),
             _ => (0x440e1848, 0x33101749),
         };
         if t != Theme::Koi {
@@ -972,7 +990,8 @@ impl App {
                         c.rect(a, row, toggle, bh, 8., p.wash, if active { p.accent } else { p.line });
                     }
                     let cx = a + 18.;
-                    c.circle(cx, mid, 8., 0xff296695, 0x7affffff);
+                    let water = if active { 0xff237772 } else { 0xff296695 };
+                    c.circle(cx, mid, 8., water, 0x7affffff);
                     c.chart(
                         &[(cx - 4., mid + 3.), (cx - 1., mid), (cx + 1., mid - 1.5)],
                         0.,

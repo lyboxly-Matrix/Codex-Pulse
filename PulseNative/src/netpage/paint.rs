@@ -2,6 +2,9 @@ use super::*;
 fn tint(v: u32, a: u32) -> u32 {
     (a << 24) | (v & 0xffffff)
 }
+// A single warm highlight for the pond's primary action. Status grades
+// retain their own good/warn/bad colors.
+const POND_GOLD: u32 = 0xfff7db9e;
 fn level(c: &Canvas, n: i32) -> u32 {
     match n {
         1 => c.p.bad,
@@ -34,6 +37,7 @@ fn wave(c: &mut Canvas, x: f32, y: f32, w: f32, amp: f32) {
         Theme::Classic => 0xff7bdeff,
         Theme::Gold => 0xfff4c474,
         Theme::Jade => 0xff118674,
+        Theme::Koi => c.p.accent,
         _ => 0xff49ffe9,
     };
     let elapsed = std::time::SystemTime::now()
@@ -94,6 +98,10 @@ fn ribbons(c: &mut Canvas, w: f32, y: f32, lamps: [u32; 8]) -> f32 {
         (elapsed * 0.67 % (std::f64::consts::TAU * 100.)) as f32
     };
     let (mist, cols) = match c.theme {
+        Theme::Koi => (
+            c.p.accent,
+            [0xff71cec6, 0xff80e4cf, 0xffb5eddd, 0xff80e4cf, 0xff71cec6],
+        ),
         Theme::Gold => (
             0xffce984a,
             [0xffeeb057, 0xfff9ce88, 0xffffeac0, 0xfff5c376, 0xfff9ce7b],
@@ -370,6 +378,7 @@ impl Page {
         let color = match c.theme {
             Theme::Matrix | Theme::Gold | Theme::Classic => p.bg,
             Theme::Jade => 0xffffffff,
+            Theme::Koi => POND_GOLD,
             _ => p.fg,
         };
         let r = if c.theme == Theme::Classic {
@@ -380,7 +389,13 @@ impl Page {
             h / 2.
         };
         match c.theme {
-            Theme::Abyss | Theme::Koi => {
+            Theme::Koi => {
+                c.rect(x, y + 2., w, h, r, 0x50051b1b, 0);
+                c.grad(x, y, w, h, r, 0xff254947, 0xff102f32);
+                c.grad(x + 1., y + 1., w - 2., h - 2., r - 1., 0x1af9e6b8, 0x00f9e6b8);
+                c.rect(x, y, w, h, r, 0, tint(POND_GOLD, 205));
+            }
+            Theme::Abyss => {
                 c.hgrad(
                     x - 4.,
                     y - 4.,
@@ -445,7 +460,8 @@ impl Page {
             _ => c.rect(x, y, w, h, r, p.accent, p.line),
         }
         if c.hover(x, y, w, h) {
-            c.rect(x, y, w, h, r, 0x19ffffff, p.accent);
+            let edge = if c.theme == Theme::Koi { POND_GOLD } else { p.accent };
+            c.rect(x, y, w, h, r, 0x19ffffff, edge);
         }
         c.icon("bolt", x + w / 2. - 38., y + h / 2. - 8., 16., color);
         c.text(x + w / 2. - 20., y, 62., h, text, 13., color, true, -1);
@@ -512,6 +528,7 @@ impl Page {
     }
     fn studio(&self, c: &mut Canvas, w: f32, prism: bool) {
         let p = c.p;
+        let pond = c.theme == Theme::Koi;
         let meta = self.rows().next_back().map_or(String::new(), |e| {
             format!(
                 "#{}   {}",
@@ -607,8 +624,13 @@ impl Page {
             let a = (w * 0.216).clamp(195., 254.);
             c.panel(0., 0., a, 100.);
             c.panel(a + 16., 0., w - a - 16., 100.);
-            c.grad(14., 24., 53., 53., 26.5, 0xff54bdca, 0xff07799f);
-            c.circle(40.5, 50.5, 26.5, 0, 0x79bdcdff);
+            let (top, base, rim) = if pond {
+                (0xd23b8c84, 0xe10c4949, 0x8499e1d1)
+            } else {
+                (0xff54bdca, 0xff07799f, 0x79bdcdff)
+            };
+            c.grad(14., 24., 53., 53., 26.5, top, base);
+            c.circle(40.5, 50.5, 26.5, 0, rim);
             c.icon("terminal-2", 25., 35., 31., p.fg);
             c.text(
                 79.,
@@ -640,17 +662,17 @@ impl Page {
                 let (name, value, _, icon, color, id) = &cards[idx];
                 let x = a + 31. + i as f32 * (width + 13.);
                 let hot = c.hover(x, 14., width, 72.);
-                c.rect(
-                    x,
-                    14.,
-                    width,
-                    72.,
-                    16.,
-                    if c.theme == Theme::Koi { 0xa625396d } else { 0xff25396d },
-                    if hot { p.accent } else { 0x30494e78 },
-                );
-                c.rect(x + 14., 31., 38., 38., 10., 0xff192b5f, 0);
-                c.icon(icon, x + 22., 39., 22., *color);
+                let ink = if pond {
+                    c.grad(x, 14., width, 72., 16., 0x94235758, 0x990d353a);
+                    c.rect(x, 14., width, 72., 16., 0, if hot { p.accent } else { p.line });
+                    c.rect(x + 14., 31., 38., 38., 10., tint(p.bg, 140), p.line);
+                    p.accent
+                } else {
+                    c.rect(x, 14., width, 72., 16., 0xff25396d, if hot { p.accent } else { 0x30494e78 });
+                    c.rect(x + 14., 31., 38., 38., 10., 0xff192b5f, 0);
+                    *color
+                };
+                c.icon(icon, x + 22., 39., 22., ink);
                 c.text(
                     x + 65.,
                     27.,
@@ -1210,7 +1232,9 @@ impl Page {
         let mut x = 11.;
         for (i, (title, value, icon, color, id)) in metrics.into_iter().enumerate() {
             let width = if i == 0 { first } else { slot };
-            let color = if c.theme.studio() {
+            let color = if c.theme == Theme::Koi {
+                p.accent
+            } else if c.theme.studio() {
                 [0xff74e3dc, 0xff86caff, 0xffffb996, 0xffe8afff][i]
             } else {
                 color
@@ -2097,11 +2121,12 @@ impl Page {
             let peak = v.iter().map(|e| e.ev.duration).fold(1., f64::max);
             let stats = network::stats(&v.iter().map(|e| e.ev.duration).collect::<Vec<_>>());
             if !wide {
-                if i == 0 {
+                let highlight = i == 0 && c.theme != Theme::Koi;
+                if highlight {
                     c.hgrad(-1.5, y - 1.5, sw + 3., sh + 3., 21., 0xff3494ec, 0xffed9c95);
                 }
                 c.panel(0., y, sw, sh);
-                if i == 0 {
+                if highlight {
                     c.grad(0., y, sw, sh, 18., 0x404288ea, 0x10243571);
                 }
             }
@@ -2210,7 +2235,12 @@ impl Page {
                 sh - 112.,
                 &v,
                 max,
-                if i == 0 { 0xffc677ef } else { 0xff856cff },
+                match (c.theme, i) {
+                    (Theme::Koi, 0) => p.accent,
+                    (Theme::Koi, _) => p.muted,
+                    (_, 0) => 0xffc677ef,
+                    _ => 0xff856cff,
+                },
             );
         }
         if wide {
@@ -2230,7 +2260,11 @@ impl Page {
         .enumerate()
         {
             let yy = y + 49. + i as f32 * (rh + 13.);
-            let col = [0xff87c7ff, 0xfffeb58b, 0xffeb9fea][i];
+            let col = if c.theme == Theme::Koi {
+                p.accent
+            } else {
+                [0xff87c7ff, 0xfffeb58b, 0xffeb9fea][i]
+            };
             c.rect(x + 14., yy, sw - 28., rh, 16., p.wash, p.line);
             c.rect(x + 33., yy + 17., 32., 32., 8., p.panel, 0);
             c.icon(icon, x + 40., yy + 24., 18., col);

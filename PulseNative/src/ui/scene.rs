@@ -204,7 +204,7 @@ impl Canvas {
         debug_assert_eq!(self.theme, Theme::Koi);
         let density = u32::from(opacity.clamp(60, 100) - 60);
         self.scene.pond = true;
-        self.scene.color = ((36 + density * 5 / 2) << 24) | 0x071327;
+        self.scene.color = ((36 + density * 5 / 2) << 24) | 0x061c20;
     }
 
     fn state(&mut self, op: Draw) {
@@ -365,7 +365,8 @@ impl Canvas {
     }
     pub fn panel(&mut self, x: f32, y: f32, w: f32, h: f32) {
         let (a, b, edge) = match self.theme {
-            Theme::Koi => (0x52122052, 0x45102338, 0x54556fae),
+            Theme::Koi if h > 140. => (0x73092c32, 0x6b051e24, self.p.line),
+            Theme::Koi => (0x6511373c, 0x59072229, self.p.line),
             Theme::Abyss => (0xf1162653, 0xf1182856, 0x264e6997),
             Theme::Prism if h > 140. => (0x85202a59, 0x680f1e45, 0x99eee1ff),
             Theme::Prism => (0x25e0eaff, 0x37395098, 0x7adce7ff),

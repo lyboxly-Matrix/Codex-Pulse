@@ -104,6 +104,11 @@ extern "system" {
     fn GdipLoadImageFromStream(s: H, p: &mut H) -> i32;
     fn GdipGetImageWidth(img: H, w: &mut u32) -> i32;
     fn GdipGetImageHeight(img: H, h: &mut u32) -> i32;
+    fn GdipCreateImageAttributes(attr: *mut H) -> i32;
+    fn GdipSetImageAttributesColorMatrix(
+        attr: H, kind: i32, enabled: i32, matrix: &[f32; 25], gray: H, flags: i32,
+    ) -> i32;
+    fn GdipDisposeImageAttributes(attr: H) -> i32;
     fn GdipDrawImageRectRect(
         g: H,
         img: H,
@@ -183,7 +188,11 @@ pub struct Palette {
 impl Palette {
     fn get(theme: Theme) -> Self {
         let [fg, muted, accent, good, warn, bad, panel, line, wash, bg] = match theme {
-            Theme::Abyss | Theme::Koi => [
+            Theme::Koi => [
+                0xfff4fcf9, 0xffcbe1de, 0xff8fe8d7, 0xff83efb9, 0xffffd995, 0xffff9f90, 0xff10383d,
+                0x3f8bc6bf, 0x19adede2, 0xff06242a,
+            ],
+            Theme::Abyss => [
                 0xfff9faff, 0xffc7d5fa, 0xffa4d9ff, 0xff76efd8, 0xffffd379, 0xffffa5b0, 0xff1b2b5e,
                 0x654f6daa, 0x19bbd6ff, 0xff182550,
             ],
@@ -896,6 +905,8 @@ impl<'a> Raster<'a> {
         }
     }
     pub fn image(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32) {
+        let pond_logo = name == "koi-logo";
+        let name = if pond_logo { "prism-logo.png" } else { name };
         let anchor = if name == "Taihu.jpg" && w / h > 5.5 {
             0.19
         } else {
@@ -936,6 +947,19 @@ impl<'a> Raster<'a> {
             if logo {
                 GdipSetInterpolationMode(self.g, 7);
             }
+            // Keep the existing crystal facets and alpha. Tint this draw only,
+            // so switching themes reuses the original cached image unchanged.
+            let mut tint = 0;
+            if pond_logo && GdipCreateImageAttributes(&mut tint) == 0 {
+                let matrix = [
+                    0.10, -0.08, -0.17, 0., 0.,
+                    1.20,  0.78,  0.66, 0., 0.,
+                   -0.29,  0.39,  0.55, 0., 0.,
+                    0.,    0.,    0.,   1., 0.,
+                    0.,    0.,    0.,   0., 1.,
+                ];
+                GdipSetImageAttributesColorMatrix(tint, 1, 1, &matrix, 0, 0);
+            }
             GdipDrawImageRectRect(
                 self.g,
                 i.img,
@@ -948,10 +972,13 @@ impl<'a> Raster<'a> {
                 sw,
                 sh,
                 2,
-                0,
+                tint,
                 0,
                 0,
             );
+            if tint != 0 {
+                GdipDisposeImageAttributes(tint);
+            }
             if logo {
                 GdipSetInterpolationMode(self.g, 3);
             }

@@ -1,6 +1,12 @@
-# Codex Pulse 2.0.0-native.10
+# Codex Pulse 2.0.0-native.11
 
 这是可独立运行的 Windows x64 原生 Rust 版。窗口、输入、文字、图标、图表和业务逻辑都由 Rust 实现。使用 Windows 自带的 Win32、GDI+、WinHTTP、WinSQLite、DPAPI 等系统接口。运行时无需安装 .NET 或 Rust，仅清溪锦鲤主题需要 Microsoft Edge WebView2 运行时。图标、天气照片、壁纸和历法数据内嵌于 EXE。没有将旧程序或界面截图打进程序。
+
+## 清溪锦鲤配色（native.11）
+
+清溪锦鲤使用独立的深青色板。标题栏、网络状态卡、趋势图和天气面板沿用同一组水绿色调，「一键优化」用暖金色突出。大面积图表下方的水景略微压暗，让小字和刻度更清晰。保留原有布局、鱼群互动、背景浓度设置和六个静态主题。
+
+[查看网络监控示例（模拟数据）](../docs/koi-monitor.png) · [查看万年历示例](../docs/koi.png)
 
 ## 逐时天气与踢球时段（native.10）
 

@@ -58,7 +58,7 @@ fn sky_color(c: &Canvas, code: i32) -> u32 {
 fn grade_ink(c: &Canvas, m: Option<Match>) -> u32 {
     match m.map(|m| m.rank) {
         Some(0) => c.p.good,
-        Some(1) if c.theme.studio() => 0xffb5c7ff,
+        Some(1) if matches!(c.theme, Theme::Abyss | Theme::Prism) => 0xffb5c7ff,
         Some(1) => c.p.warn,
         Some(2) => c.p.bad,
         _ => c.p.muted,
@@ -78,7 +78,7 @@ fn badge(c: &mut Canvas, x: f32, y: f32, symbol: &str, title: &str) {
 fn weather_colors(t: Theme) -> (u32, u32, u32) {
     // Low, high and unfilled portions of the temperature scales.
     match t {
-        Theme::Koi => (0xff8eb9f9, 0xffa4fcee, 0x637397cf),
+        Theme::Koi => (0xff6cb9c4, 0xffa6f0d8, 0x6381b2b5),
         Theme::Abyss => (0xff9288f9, 0xffa4fcee, 0xff435e97),
         Theme::Prism => (0xff99b7ff, 0xffa5fcec, 0x5588b1e4),
         Theme::Classic => (0xff49aef4, 0xffaeecff, 0xff28475f),
@@ -98,7 +98,7 @@ fn heading_bg(c: &mut Canvas, x: f32, w: f32, h: f32, file: &str, art: bool) {
     }
     c.image(file, x, x, w, h);
     let (tint, left, mid, bottom) = match c.theme {
-        Theme::Koi => (0x20142150, 0xea16214d, 0xb3142845, 0xf6131f45),
+        Theme::Koi => (0x2006242a, 0xea092e33, 0xb311393f, 0xf609272c),
         Theme::Abyss | Theme::Prism => (0x20142150, 0xfa16214d, 0xdd142845, 0xff131f45),
         Theme::Matrix => (0x20051817, 0xdd031614, 0xa6041b1c, 0xf7051817),
         Theme::Gold => (0x331f160d, 0xe21d1a19, 0xb823211e, 0xfa100e0d),
@@ -383,7 +383,7 @@ impl Page {
     fn kick(&self, c: &mut Canvas, v: Option<&View<'_>>, x: f32, w: f32, y: f32) {
         let p = c.p;
         let (fill, edge, button) = match c.theme {
-            Theme::Koi => (0x7d122752, 0x9aa4d9ff, 0x67284972),
+            Theme::Koi => (alpha(p.bg, 125), alpha(p.accent, 154), alpha(p.panel, 180)),
             Theme::Abyss => (0xcf1a2a59, 0xff809ad9, 0x99354e83),
             Theme::Prism => (0x85253969, 0x99dfefff, 0xba213665),
             Theme::Classic => (0x9a122941, 0xff366b95, 0xff173349),
