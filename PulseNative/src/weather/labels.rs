@@ -118,9 +118,10 @@ pub(super) fn advice(a: Advice) -> (&'static str, &'static str) {
         ),
     }
 }
-pub(super) fn time_range(game: Match) -> String {
-    let h = game.start % 24;
-    format!("{h:02}:00 – {:02}:30", h + 1)
+pub(super) fn time_range(start: usize) -> String {
+    let h = start % 24;
+    let next = if h == 23 { "次日 " } else { "" };
+    format!("{h:02}:00 – {next}{:02}:30", (h + 1) % 24)
 }
 pub(super) fn reason(game: Match) -> &'static str {
     match game.reason {
@@ -205,10 +206,13 @@ pub(super) fn detail(m: Match) -> String {
 pub(super) fn strip(v: &View<'_>) -> (String, String) {
     let title = v.label(v.day);
     let Some(g) = v.game else {
+        if let (Some(i), Some(why)) = (v.chosen, v.unavailable) {
+            return (format!("{title}  {}", v.manual_slot(i)), why.into());
+        }
         return if v.ok {
             (
-                format!("{title}  可选时段已结束"),
-                "点选明天查看预报".into(),
+                format!("{title}  自动推荐时段已结束"),
+                "点选后续整点查看 90 分钟踢球条件".into(),
             )
         } else {
             (
@@ -220,8 +224,8 @@ pub(super) fn strip(v: &View<'_>) -> (String, String) {
     let slot = match (v.chosen, g.rank) {
         (None, 3) => "缺少完整预报".into(),
         (None, 2) => "无推荐场次".into(),
-        (None, _) => format!("优选 {}", time_range(g)),
-        (Some(_), _) => format!("开球 {}", time_range(g)),
+        (None, _) => format!("优选 {}", time_range(g.start as usize)),
+        (Some(i), _) => v.manual_slot(i),
     };
     let subtitle = if g.rank == 3 {
         "请稍后刷新".into()

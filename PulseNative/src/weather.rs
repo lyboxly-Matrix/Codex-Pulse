@@ -79,14 +79,26 @@ struct View<'a> {
     first: usize,
     chosen: Option<usize>,
     now: i64,
-    next: usize,
+    unavailable: Option<&'static str>,
     best: [Option<Match>; 7],
     game: Option<Match>,
 }
 
 impl View<'_> {
-    fn eligible(&self, i: usize) -> bool {
-        self.ok && i >= self.next && i % 24 <= 21 && i + 2 < self.f.hours.len()
+    fn manual_slot(&self, i: usize) -> String {
+        let start = self.f.midnight + i as i64 * 3600;
+        let label = match self.now - start {
+            _ if !self.ok => "预报",
+            age if age <= 0 => "开球",
+            1..=3599 => "本小时",
+            _ => "预报回看",
+        };
+        format!("{label} {}", time_range(i))
+    }
+    fn slot(&self) -> Option<String> {
+        self.chosen
+            .map(|i| self.manual_slot(i))
+            .or_else(|| self.game.map(|g| time_range(g.start as usize)))
     }
     fn label(&self, i: usize) -> String {
         let display = self.f.local(self.f.midnight) + i as i64 * 86400;
@@ -101,15 +113,19 @@ impl View<'_> {
         }
     }
     fn advice(&self) -> (&'static str, &'static str) {
+        if let Some(reason) = self.unavailable {
+            return ("查看运动前注意事项", reason);
+        }
         if !self.ok {
             return (
                 "查看运动前注意事项",
                 "暂无有效预报，无法判断场次的冷热影响。",
             );
         }
-        self.game
-            .map(|g| advice(g.advice))
-            .unwrap_or(("查看运动前注意事项", "今天没有可选场次，请选择其他日期。"))
+        self.game.map(|g| advice(g.advice)).unwrap_or((
+            "查看运动前注意事项",
+            "自动推荐时段已结束，可手动点选后续整点。",
+        ))
     }
 }
 impl Page {
@@ -165,6 +181,8 @@ impl Page {
         let f = r.data();
         let ok = !self.offline && r.fresh(self.now);
         let elapsed = (self.now - f.midnight).max(0);
+        // Round up for recommendations only. A click refers to the printed
+        // hour, even if that hour has begun or the user paged back.
         let next = ((elapsed + 3599) / 3600) as usize;
         let max = f.hours.len() - 12;
         let first = if self.following {
@@ -173,9 +191,9 @@ impl Page {
             self.first
         }
         .min(max);
-        let chosen = self
-            .chosen
-            .filter(|&i| ok && i >= next && i >= first && i < first + 12 && i % 24 <= 21);
+        // Every visible column can be inspected, even when the forecast
+        // cannot support a full match. Only automatic picks have a curfew.
+        let chosen = self.chosen.filter(|i| (first..first + 12).contains(i));
         let day = chosen
             .map(|i| i / 24)
             .unwrap_or(if self.following { first / 24 } else { self.day })
@@ -186,9 +204,14 @@ impl Page {
                 *slot = football::best(&r.grid, f.hours.len(), i, next);
             }
         }
-        let game = chosen
-            .map(|i| football::at(&r.grid, f.hours.len(), i))
-            .or(best[day]);
+        let (game, unavailable) = match chosen {
+            None => (best[day], None),
+            Some(_) if !ok => (None, Some("预报已过期或离线，请刷新后再查看。")),
+            Some(i) if i + 2 >= f.hours.len() => {
+                (None, Some("缺少次日逐时预报，无法评估完整的 90 分钟。"))
+            }
+            Some(i) => (Some(football::at(&r.grid, f.hours.len(), i)), None),
+        };
         Some(View {
             r,
             f,
@@ -197,7 +220,7 @@ impl Page {
             first,
             chosen,
             now: self.now,
-            next,
+            unavailable,
             best,
             game,
         })
@@ -478,7 +501,7 @@ impl Page {
                 } else if let Some(i) = number("hour:") {
                     if self
                         .view()
-                        .is_some_and(|v| i >= v.first && i < v.first + 12 && v.eligible(i))
+                        .is_some_and(|v| (v.first..v.first + 12).contains(&i))
                     {
                         self.chosen = if self.chosen == Some(i) {
                             None
@@ -490,6 +513,146 @@ impl Page {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at_time(seconds: i64, offset: i64) -> Page {
+        let mut page = Page::new();
+        let r = forecast::sample(true);
+        page.now = r.data().midnight + r.data().offset - offset + seconds;
+        page.record = Some(r);
+        for f in page.record.as_mut().unwrap().forecasts.iter_mut().flatten() {
+            f.midnight += f.offset - offset;
+            f.offset = offset;
+            f.timestamp = page.now;
+        }
+        page.offline = false;
+        page.follow_now();
+        page
+    }
+
+    fn evening() -> Page {
+        at_time(21 * 3600 + 48 * 60, 28800)
+    }
+
+    #[test]
+    fn first_column_keeps_its_own_kickoff_until_hour_rollover() {
+        for (theme, compact, offset) in [
+            (Theme::Abyss, false, 28800),
+            (Theme::Koi, true, 19800),
+        ] {
+            let mut page = at_time(8 * 3600, offset);
+            let mut c = Canvas::new(theme, 1.5, -1., -1.);
+            if compact {
+                page.draw_compact(&mut c, 760., 455.);
+            } else {
+                page.draw(&mut c, 1174., 668.);
+            }
+            let cell = c.hits.iter().find(|h| h.id == "hour:8").unwrap();
+            for dy in [1., 36., 84., 164.] {
+                let hit = c.hits.iter().rev()
+                    .find(|h| h.inside(cell.x + cell.w / 2., cell.y + dy)).unwrap();
+                assert_eq!(hit.id, "hour:8");
+            }
+            page.click(&cell.id);
+            let eight = page.now;
+            for elapsed in [0, 1, 3599] {
+                page.now = eight + elapsed;
+                let v = page.view().unwrap();
+                assert_eq!((v.first, v.chosen, v.game.unwrap().start), (8, Some(8), 8));
+                assert_eq!(v.game.unwrap().votes, 3);
+                let label = if elapsed == 0 { "开球" } else { "本小时" };
+                assert!(strip(&v).0.contains(&format!("{label} 08:00 – 09:30")));
+                if elapsed > 0 {
+                    assert!(v.best[0].unwrap().start >= 9);
+                }
+            }
+            page.now = eight + 3600;
+            let v = page.view().unwrap();
+            assert_eq!((v.first, v.chosen), (9, None));
+            page.shift(-12);
+            page.click("hour:8");
+            let v = page.view().unwrap();
+            assert_eq!(v.game.unwrap().start, 8);
+            assert!(strip(&v).0.contains("预报回看 08:00 – 09:30"));
+            page.click("hour:8");
+            assert!(page.view().unwrap().chosen.is_none());
+        }
+    }
+
+    #[test]
+    fn midnight_columns_are_clickable_in_both_weather_layouts() {
+        for compact in [false, true] {
+            let mut page = evening();
+            let mut c = Canvas::new(Theme::Abyss, 1.5, -1., -1.);
+            if compact {
+                page.draw_compact(&mut c, 760., 455.);
+            } else {
+                page.draw(&mut c, 1174., 668.);
+            }
+            let cells: Vec<_> = c
+                .hits
+                .iter()
+                .filter(|hit| hit.id.starts_with("hour:"))
+                .collect();
+            assert_eq!(cells.len(), 12);
+            assert!(page.view().unwrap().best[0].is_none());
+            for (col, day, range) in [
+                (1, 0, "22:00 – 23:30"),
+                (2, 0, "23:00 – 次日 00:30"),
+                (3, 1, "00:00 – 01:30"),
+            ] {
+                let hour = 21 + col;
+                let cell = cells[col];
+                assert_eq!(cell.id, format!("hour:{hour}"));
+                for dy in [1., 82., 164.] {
+                    let hit = c
+                        .hits
+                        .iter()
+                        .rev()
+                        .find(|h| h.inside(cell.x + cell.w / 2., cell.y + dy))
+                        .unwrap();
+                    assert_eq!(hit.id, cell.id);
+                }
+                page.click(&cell.id);
+                let v = page.view().unwrap();
+                assert_eq!(
+                    (v.day, v.chosen, v.game.unwrap().start),
+                    (day, Some(hour), hour as i32)
+                );
+                assert!(v.slot().unwrap().ends_with(range));
+                assert!(strip(&v).0.contains(range));
+                assert_eq!(v.game.unwrap().votes, 3);
+            }
+            page.click("hour:24");
+            assert!(page.view().unwrap().chosen.is_none());
+        }
+    }
+
+    #[test]
+    fn unavailable_slots_never_fall_back_to_another_match() {
+        let mut page = evening();
+        page.click("hour:21");
+        assert!(strip(&page.view().unwrap()).0.contains("本小时 21:00"));
+        page.offline = true;
+        page.click("hour:23");
+        assert!(strip(&page.view().unwrap()).1.contains("离线"));
+        page.offline = false;
+        page.shift(500);
+        for hour in [166, 167] {
+            page.click(&format!("hour:{hour}"));
+            let v = page.view().unwrap();
+            assert!(v.best[6].is_some());
+            assert_eq!(v.chosen, Some(hour));
+            assert!(v.game.is_none());
+            assert!(strip(&v).1.contains("缺少次日"));
+        }
+        page.click("hour:167");
+        assert!(page.view().unwrap().game.is_some());
     }
 }
 

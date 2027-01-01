@@ -1,6 +1,16 @@
-# Codex Pulse 2.0.0-native.9
+# Codex Pulse 2.0.0-native.10
 
-这是可独立运行的 Windows x64 原生 Rust 版。窗口、输入、文字、图标、图表和业务逻辑都由 Rust 实现。使用 Windows 自带的 Win32、GDI+、WinHTTP、WinSQLite、DPAPI 等系统接口。无需安装 .NET、WebView2、Rust 或额外的图形运行库。图标、天气照片、壁纸和历法数据内嵌于 EXE。没有将旧程序或界面截图打进程序。
+这是可独立运行的 Windows x64 原生 Rust 版。窗口、输入、文字、图标、图表和业务逻辑都由 Rust 实现。使用 Windows 自带的 Win32、GDI+、WinHTTP、WinSQLite、DPAPI 等系统接口。运行时无需安装 .NET 或 Rust，仅清溪锦鲤主题需要 Microsoft Edge WebView2 运行时。图标、天气照片、壁纸和历法数据内嵌于 EXE。没有将旧程序或界面截图打进程序。
+
+## 逐时天气与踢球时段（native.10）
+
+在 12 小时预报中，点击整列任意位置即可查看从该整点开始的 90 分钟踢球条件。再点一次取消选择，恢复自动推荐。单页与同屏布局均可使用。
+
+- 当前小时显示「本小时」。例如 08:40 点击 08:00，评估的仍是 08:00–09:30。翻到更早的时段会标注「预报回看」，仅显示预报。
+- 22:00、23:00 也能手动选择。23:00 的场次结束于次日 00:30，三家对照与风险提示跟随所选时段。过期、离线或缺少跨天预报时会提示原因。
+- 自动推荐仍只从未过的 06:00–21:00 整点中选择。
+
+隔离测试通过 72 项，跳过 1 项可选的本机启动项检查。使用模拟预报验证了首列点击与取消、08:00 回看、22:00 和 23:00 选择及跨日对照。
 
 ## 清溪锦鲤
 
@@ -26,10 +36,10 @@
 
 ## 重新构建
 
-已验证环境为 Windows x64、Rust 1.101.0 的 x86_64-pc-windows-msvc 工具链、Visual Studio Build Tools 的 MSVC x64 链接器和 Windows SDK。将源码解压至 D 盘。在源码根目录的 PowerShell 运行以下命令。
+已验证环境为 Windows x64、Rust 1.101.0 的 x86_64-pc-windows-msvc 工具链、Visual Studio Build Tools 的 MSVC x64 链接器和 Windows SDK。将源码解压至 D 盘。如需内嵌锦鲤主题，先按[锦鲤组件构建说明](../Pond/README.md)准备组件并设置 `PULSE_POND_DIR`。在仓库根目录的 PowerShell 运行以下命令。
 
 ```powershell
-.\Build.ps1
+.\PulseNative\Build.ps1
 ```
 
 脚本检查工具链和路径，依照 Cargo.lock 获取 Rust 依赖，运行隔离测试，编译静态 CRT 单文件。首次在新目录构建需要访问 crates.io。现有工作区自动使用 D 盘的项目工具链及缓存，缓存齐全可使用 `-Offline`。也可用 `-RustBin` 指定含 rustc.exe 和 cargo.exe 的目录，`-WorkDir` 指定 D 盘工作目录，`-CheckOnly` 只跑测试。

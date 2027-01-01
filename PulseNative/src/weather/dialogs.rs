@@ -126,8 +126,8 @@ impl Page {
             Dialog::Comparison => {
                 if let Some(v) = v {
                     let slot = v
-                        .game
-                        .map(|g| format!("  {}  踢球对照", time_range(g)))
+                        .slot()
+                        .map(|range| format!("  {range}  踢球对照"))
                         .unwrap_or_default();
                     c.text(
                         left,
@@ -140,7 +140,9 @@ impl Page {
                         false,
                         -1,
                     );
-                    let sub = if v.ok {
+                    let sub = if let Some(why) = v.unavailable {
+                        why.to_owned()
+                    } else if v.ok {
                         format!("逐时采用 {}，降水为随后一小时。", LABELS[v.r.primary])
                     } else {
                         "历史缓存，仅供查看。".into()
@@ -234,8 +236,8 @@ impl Page {
                 ));
                 let slot = v
                     .and_then(|v| {
-                        v.game
-                            .map(|g| format!("{}  {}  ·  ", v.label(v.day), time_range(g)))
+                        v.slot()
+                            .map(|range| format!("{}  {range}  ·  ", v.label(v.day)))
                     })
                     .unwrap_or_default();
                 c.text(
@@ -286,7 +288,7 @@ impl Page {
             }
             Dialog::Rules => {
                 let rules=concat!(
-                    "推荐每天 06–21 时整点开球。逐时降水指随后一小时，90 分钟场次取覆盖全场的两小时最高值。\n\n",
+                    "自动推荐 06–21 时，其他整点可手动选择。逐时降水指随后一小时，90 分钟场次取覆盖全场的两小时最高值。\n\n",
                     "不建议   雷暴、雨雪结冰风险、雾、降水概率 ≥70%、小时降水 ≥1 mm、阵风 ≥14 m/s、风速 ≥10 m/s 或体感 ≤−5°、≥32°。\n",
                     "一般   有降水、概率 ≥35%、阵风 ≥9 m/s、风速 ≥6 m/s 或体感低于 5°、达到 27°。赛前 3 小时预计累计降水 ≥1 mm 也会提示湿滑。\n\n",
                     "至少两种完整预报才推荐。单一模式的明显风险仍会提示。\n\n",

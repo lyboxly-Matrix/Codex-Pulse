@@ -622,20 +622,18 @@ impl Page {
             let i = first + col;
             let xx = left + step * col as f32;
             let active = v.chosen == Some(i);
-            if v.eligible(i) {
-                if active || c.hover(xx, y, step, 166.) {
-                    c.rect(
-                        xx + 1.,
-                        y + 1.,
-                        step - 2.,
-                        164.,
-                        9.,
-                        if active { alpha(p.accent, 35) } else { p.wash },
-                        0,
-                    );
-                }
-                c.hit(xx, y, step, 166., format!("hour:{i}"));
+            if active || c.hover(xx, y, step, 166.) {
+                c.rect(
+                    xx + 1.,
+                    y + 1.,
+                    step - 2.,
+                    164.,
+                    9.,
+                    if active { alpha(p.accent, 35) } else { p.wash },
+                    0,
+                );
             }
+            c.hit(xx, y, step, 166., format!("hour:{i}"));
             let center = xx + step / 2.;
             let key = h.code;
             let ink = sky_color(c, key);

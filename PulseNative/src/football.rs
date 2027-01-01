@@ -503,6 +503,16 @@ mod tests {
     }
 
     #[test]
+    fn late_kickoff_reads_next_day_within_each_model() {
+        let mut rows = [CLEAR; 3 * 48];
+        rows[2 * 48 + 25].code = 95;
+        assert_eq!(at(&rows, 48, 22).rank, 0);
+        assert_eq!(at(&rows, 48, 23).reason, Reason::Storm);
+        assert_eq!(single(&rows[96..], 23).reason, Reason::Storm);
+        assert_eq!(at(&rows, 48, 47).reason, Reason::Missing);
+    }
+
+    #[test]
     fn latest_session_and_wind_boundary() {
         let rows = [CLEAR; 504];
         let result = best(&rows, 168, 6, 165).unwrap();
